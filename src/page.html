@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Condor task checker</title>
+<style>/*LEAFLETSTYLE*/
+/*STYLE*/</style>
+</head>
+<body>
+<nav id="tabs" aria-label="Pages"><button data-id="check" aria-pressed="true">Task check</button><button data-id="template" aria-pressed="false">Templates</button><button data-id="folders" aria-pressed="false">Folders</button><button data-id="about" aria-pressed="false">About</button><span class="gap"></span><span id="made">Made with the help of Claude AI</span><span id="version"></span><select id="lang" aria-label="Language" translate="no"></select></nav>
+<section id="check" class="page">
+  <header>
+    <button id="open" class="main">Open task</button><input type="file" id="file" accept=".fpl" hidden>
+    <span id="task"></span><span id="unsaved" hidden>not saved</span>
+    <label>Template <select id="pick" aria-label="Template"></select></label>
+    <button id="allow" class="main" hidden>Allow access to folders</button><span id="allowHint" class="hint" hidden></span>
+    <span class="gap"></span>
+    <div class="group" id="background" role="group" aria-label="Map background"></div>
+    <label title="Hides airspace that starts higher up. The checks always use all of it.">Airspace <select id="below"><option value="99999">all heights</option><option value="3500">starting below 3500 m</option><option value="2500">starting below 2500 m</option><option value="1500">starting below 1500 m</option><option value="0">hidden</option></select></label>
+    <button id="room" aria-pressed="true" title="Yellow: less room between ground and airspace than the template wants. Red: airspace down to the ground that a straight line of the task crosses.">Little room</button>
+    <label title="Map brightness">Brightness <input type="range" id="bright" min="25" max="100"></label>
+  </header>
+  <main id="views">
+    <div id="left">
+      <section id="map" aria-label="Map"></section>
+      <div id="missing" role="alert" hidden><b id="missingName"></b><p id="missingWhy"></p><button class="main" id="missingLand">Choose folder with landscapes</button> <button id="missingFolders">Folders page</button></div>
+      <div id="split" class="split" title="Drag to make the map higher or lower"></div>
+      <section id="cross"><canvas id="section" aria-label="Cross section along the task"></canvas><div id="tip" hidden></div>
+        <div id="legend"><span id="scale" role="group" aria-label="Highest altitude shown">Scale <button id="lower" title="Show less height">−</button><button id="higher" title="Show more height">+</button><button id="autoScale" aria-pressed="true" title="Chosen so that airspace beginning less than 3000 m above the ground is visible">Auto</button></span><span><i class="cd"></i>Class C, D</span><span><i class="other"></i>Other airspace</span><span><i class="free"></i>Allowed for gliders</span><span><i class="need"></i>Room needed</span></div>
+        <p id="noCross">The cross section appears here when a task and its landscape are open.</p></section>
+    </div>
+    <aside id="results" aria-label="Checks">
+      <div id="draft" hidden><b id="draftHead"></b><span class="hint" id="lastStep"></span><button id="undo" title="Takes back the last change">Undo</button><button id="undoAll" title="Back to the task file">Undo all unsaved</button><button id="save" title="Saves the changes without the note, for a task that still has something open">Save without approval</button><span class="hint" id="saveHint"></span></div>
+      <div id="sum"></div><div id="heights"></div><div id="fixes"></div><div id="approve"></div><div id="list"></div>
+    </aside>
+    <div id="empty"><h1>Condor task checker</h1><p>Drop a Condor task (.fpl) here, or</p><button class="main" id="open2">Open task</button><p class="hint" id="first"></p></div>
+  </main>
+</section>
+<section id="template" class="page text" hidden>
+  <div class="head"><h2>Template</h2><select id="pick2" aria-label="Template to change"></select><button id="newFrom">New from open task</button><button id="newEmpty">New, empty</button><button id="importT">Import .txt</button><input type="file" id="fileT" accept=".txt" hidden><span class="hint" id="where"></span></div>
+  <div class="head"><label>Name <input id="tName" size="28" autocomplete="off"></label><button id="saveT" class="main">Save</button><button id="exportT">Download .txt</button><span id="dirty" class="hint"></span></div>
+  <div class="head"><label>Add a setting from the FPL file <select id="addKey"></select></label><button id="add">Add</button></div>
+  <div id="rules"></div>
+</section>
+<section id="folders" class="page text" hidden>
+  <div class="head"><h2>Folders</h2></div>
+  <p id="folderText"></p><div id="folderList"></div>
+  <div id="byHand"><div class="head"><h2>Landscape files by hand</h2></div><p>If you do not want to choose the Condor folder, or your browser cannot open folders, select the landscape's .air, .trn and .apt files together. You find them in Condor's Landscapes folder.</p><button id="hand">Choose .air, .trn and .apt</button><input type="file" id="fileL" accept=".air,.trn,.apt" multiple hidden></div>
+</section>
+<section id="about" class="page text" hidden>
+  <div class="head"><h2>About this page</h2></div>
+  <p><b>This website was created with the help of Claude AI.</b> The idea, the rules and the testing in Condor come from a Condor pilot. The code was written by Claude, an AI made by Anthropic.</p>
+  <p>Your files stay on your computer. The page reads and changes them in your browser and does not upload them. Only the map pictures come from the internet. Your Condor folder is only read, never changed: a task inside it is downloaded with your changes instead of overwritten.</p>
+  <h3>What is checked</h3>
+  <ul><li><b>Template:</b> every setting in the template against the task. The task date can also be a season, by whole months: spring is March to May. South of the equator the seasons are turned round.</li>
+  <li><b>Turnpoints:</b> a sector passes when it can be reached and left through areas with enough room between ground and the lowest active airspace. Part of it may be covered.</li>
+  <li><b>Legs:</b> a warning when the straight line crosses an area with too little room, an error when there is no way around it.</li>
+  <li><b>Colours on the map:</b> yellow where there is less room between ground and airspace than the template wants, red where a straight line of the task crosses airspace that reaches the ground.</li>
+  <li><b>Rain:</b> a warning when a weather zone with overdevelopment touches a turnpoint sector at any time while the task is flown. Moving zones are followed, and the border of a zone counts.</li>
+  <li><b>Release:</b> inside or close to active airspace, too close to the clouds, or too low above the ground. You can disable the airspace, raise or lower the release, or add a weather zone of 5 by 5 km with higher clouds and moderate, steady thermals.</li>
+  <li><b>Fixing:</b> every change you make, by a fix button or by hand, is made on this page first. The task file is only written when you press Approve task, with all changes together and a note in the task description. Save without approval writes the changes without the note, for a task that is not finished. Undo takes back one change at a time.</li>
+  <li><b>Changes:</b> drag the release of an airstart on the map, type another release height, maximum start altitude or minimum finish altitude, or remove a weather zone. A release height above 1400 m is never set here, because Condor allows no more than 1500 m. The release keeps its altitude above sea level while you drag it, so its height above the ground changes. A weather zone called Release moves along with it.</li>
+  <li><b>Start:</b> the maximum start altitude is at least 1500 m above the ground at the start point. The template can hold another value.</li>
+  <li><b>Finish:</b> the minimum finish altitude is at least 300 m above the ground at the finish point. The button raises it to the next full 100 m above sea level. The template can hold another value.</li>
+  <li><b>Airstart:</b> the release lies behind the start line, at a good distance from the start, at least 500 m above the maximum start altitude, and its weather zone stays off the start sector.</li>
+  <li><b>Aerotow:</b> the tow plane's way to the start is compared with the terrain. It is taken to start into the wind that the weather zone at the airfield has; without wind, or with wind straight across the runway, both directions are checked. As described on its forum, Condor's tow plane flies straight ahead to 100 m above the ground and then the shortest way to the start. The climb, 90 m per km, is an estimate, and Condor may steer around some terrain. A blocked way is an error, or a warning when the other of two possible directions is clear. "Convert to airstart" moves the release into the air behind the start line instead.</li></ul>
+  <p>Airspace that is disabled in the task is left out everywhere. Penalty zones count as airspace. Whether airspace counts follows Condor as far as that is known, from the class (the AC line) in the landscape's airspace file: W, E and G cost no penalty and are drawn in dashed green, and where an active wave airspace (W) overlaps other airspace, on the map and in height, the wave airspace wins. An information line then names both. Some files give a second line with a type (AY). It is only used for unclassified airspace, which is allowed when its type is W, because Condor shows it in green. Class C with the type W counts as class C. Unclassified airspace of any other type, such as P, Q or R, is checked, because Condor does not allow it. These rules come from pilots' reports, on the Condor forum and elsewhere, not from Condor's manual.</p>
+  <h3>Good to know</h3>
+  <ul><li>Cloud base is worked out as 125 m for each degree between temperature and dew point, counted from the elevation of the airfield nearest to the release, as Condor does. The page shows it above sea level; Condor shows it above that airfield (agl). The release height counts from the ground, so the height of the terrain is added to it before the two are compared.</li>
+  <li>Purple areas on the map are weather zones, where they are at the start of the task. An arrow shows where a zone moves to, and how fast. OD is overdevelopment. The dashed line is the outer edge of a zone's border.</li>
+  <li>Where weather zones overlap, their weather is averaged. The border of a zone changes evenly into the weather around it.</li>
+  <li>Ways around airspace are looked for up to 40 km around the task.</li>
+  <li>This is a helper for a flight simulator. Never use it for real flying.</li></ul>
+</section>
+<div id="note" role="status" hidden></div>
+<dialog id="tasks"><div class="head"><h2>Open task</h2><input id="find" placeholder="Search" aria-label="Search tasks"><button id="browse">Another file…</button><button id="closeTasks">Close</button></div><div id="chooser"><div id="folderNames" aria-label="Folders"></div><div id="taskList"></div></div></dialog>
+<script>/*SCRIPT*/</script>
+</body>
+</html>
