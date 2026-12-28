@@ -1,0 +1,68 @@
+// The Condor task file. Kept byte for byte, so that a fix changes only the values that were wrong.
+(function () {
+  const toBin = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return s; };
+  const toBytes = s => { const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; };
+  const show = s => { if (!/[\x80-\xff]/.test(s)) return s; const b = toBytes(s); try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { return new TextDecoder('windows-1252').decode(b); } };
+  TC.text = bytes => show(toBin(bytes));
+
+  class Fpl {
+    constructor(bytes) {
+      this.lines = []; let section = '';
+      for (const part of toBin(bytes).match(/[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$/g) || []) {
+        const text = part.replace(/[\r\n]+$/, ''), eol = part.slice(text.length), clean = text.replace(/^\xef\xbb\xbf/, ''), line = { text, eol };
+        const head = /^\s*\[(.+)\]\s*$/.exec(clean), eq = clean.indexOf('=');
+        if (head) section = head[1]; else if (eq > 0) { line.key = clean.slice(0, eq).trim(); line.value = show(clean.slice(eq + 1).trim()); }
+        line.section = section; this.lines.push(line);
+      }
+      if (!this.get('Landscape', 'Task') || !(this.num('Count', 'Task') > 0)) throw new Error('This does not look like a Condor task file.');
+      this.read();
+    }
+    find(key, section) { return this.lines.filter(l => l.key === key && (section === undefined || l.section === section)); }
+    get(key, section) { const l = this.find(key, section)[0]; return l ? l.value : undefined; }
+    num(key, section, other = NaN) { const v = this.get(key, section); return v === undefined || v === '' || isNaN(+v) ? other : +v; }
+    // edits: [{key, section, value}]
+    set(edits) {
+      for (const { key, section, value } of edits) for (const l of this.find(key, section)) {
+        l.text = l.text.slice(0, l.text.indexOf('=') + 1) + toBin(new TextEncoder().encode(String(value))); l.value = String(value);
+      }
+      this.read();
+    }
+    bytes() { return toBytes(this.lines.map(l => l.text + l.eol).join('')); }
+
+    read() {
+      const T = (k, i, other = 0) => this.num(k + i, 'Task', other);
+      this.landscape = this.get('Landscape', 'Task'); this.count = this.num('Count', 'Task'); this.last = this.count - 1;
+      this.points = Array.from({ length: this.count }, (_, i) => ({ i, name: this.get('TPName' + i, 'Task') || 'Turnpoint ' + i, x: T('TPPosX', i, NaN), y: T('TPPosY', i, NaN), z: T('TPPosZ', i), type: T('TPSectorType', i), direction: T('TPSectorDirection', i),
+        radius: T('TPRadius', i), angle: T('TPAngle', i, 360), width: T('TPWidth', i), height: T('TPHeight', i), azimuth: T('TPAzimuth', i) }));
+      if (this.count < 2 || this.points.some(p => !isFinite(p.x) || !isFinite(p.y))) throw new Error('The turnpoints in this task file could not be read.');
+      this.disabled = new Set((this.get('DisabledAirspaces', 'Task') || '').split(',').filter(s => s.trim() !== '').map(Number));
+      this.penalty = []; this.penaltyBad = 0;
+      for (let z = 0; z < this.num('PZCount', 'Task', 0); z++) {
+        const pts = []; for (let k = 0; k < 4; k++) pts.push([this.num(`PZPos${k}X${z}`, 'Task'), this.num(`PZPos${k}Y${z}`, 'Task')]);
+        const base = this.num('PZBase' + z, 'Task'), top = this.num('PZTop' + z, 'Task');
+        if (pts.flat().every(isFinite) && isFinite(base) && isFinite(top)) this.penalty.push({ name: 'Penalty zone ' + (z + 1), points: pts, base, top }); else this.penaltyBad++;
+      }
+      this.weather = TC.readWeather(this);
+      this.startType = this.num('StartType', undefined, 0); this.startHeight = this.num('StartHeight', undefined, 0); this.aat = this.num('AAT', undefined, 0) === 1;
+    }
+  }
+  TC.Fpl = Fpl;
+
+  // Turnpoint sectors. A turnpoint's sector looks away from the two legs, the start's away from the first leg, the finish's away from the last.
+  TC.sectorOf = function (fpl, i) {
+    const p = fpl.points[i], unit = q => { const d = q ? Math.hypot(q.x - p.x, q.y - p.y) : 0; return d ? [(q.x - p.x) / d, (q.y - p.y) / d] : [0, 0]; };
+    if (p.type === 1) return { x: p.x, y: p.y, radius: Math.max(p.width / 2, 100), half: Math.PI, axis: 0, window: true };
+    const a = i > 1 ? unit(fpl.points[i - 1]) : [0, 0], b = i < fpl.last ? unit(fpl.points[i + 1]) : [0, 0]; let vx = -a[0] - b[0], vy = -a[1] - b[1];
+    if (Math.hypot(vx, vy) < 1e-6) { vx = -a[1]; vy = a[0]; }
+    const full = p.angle >= 360 || i === 0;
+    return { x: p.x, y: p.y, radius: p.radius, half: full ? Math.PI : p.angle / 2 * Math.PI / 180, axis: Math.atan2(vy, vx), guessed: !full && p.direction !== 0 };
+  };
+  TC.inSector = function (s, x, y) {
+    const dx = x - s.x, dy = y - s.y; if (Math.hypot(dx, dy) > s.radius) return false; if (s.half >= Math.PI) return true;
+    const d = Math.atan2(dy, dx) - s.axis; return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) <= s.half;
+  };
+  TC.sectorOutline = function (s) {
+    const n = 48, out = []; for (let k = 0; k <= n; k++) { const a = s.axis - s.half + 2 * s.half * k / n; out.push([s.x + Math.cos(a) * s.radius, s.y + Math.sin(a) * s.radius]); }
+    if (s.half < Math.PI) out.push([s.x, s.y]); return out;
+  };
+})();

@@ -1,0 +1,95 @@
+// Templates: the text files of the first task checker. KEY=value (exactly), KEY<value (at most), KEY>value (at least).
+// TP...A = all turnpoints between start and finish, TP...F = finish, 1 = start, 0 = take-off. Lines with # are notes.
+// Two settings of this page live in the same file: Check.MinRoom and Check.CloudMargin.
+(function () {
+  TC.DEFAULTS = { 'Check.MinRoom': 1000, 'Check.CloudMargin': 200 };
+  const yes = { 0: 'No', 1: 'Yes' };
+  const TP = { SectorType: ['Sector type', { list: { 0: 'Classic', 1: 'Window' } }], SectorDirection: ['Sector direction', {}], Radius: ['Radius', { unit: 'm' }], Angle: ['Sector angle', { unit: '°' }], Altitude: ['Window altitude', { unit: 'm' }], Width: ['Minimum altitude', { unit: 'm' }], Height: ['Maximum altitude', { unit: 'm' }], Azimuth: ['Direction', { unit: '°' }], PosX: ['Position X', { unit: 'm' }], PosY: ['Position Y', { unit: 'm' }], PosZ: ['Ground height', { unit: 'm' }], Airport: ['Airport', { list: yes }], Name: ['Name', {}] };
+  const K = {
+    'Check.MinRoom': ['Least room between ground and airspace', { unit: 'm' }, 'Airspace and cloud'], 'Check.CloudMargin': ['Release at least this far below cloud base', { unit: 'm' }, 'Airspace and cloud'],
+    Landscape: ['Landscape', {}, 'Task'], TaskDate: ['Task date', { kind: 'date' }, 'Start and time'], StartTime: ['Start time', { kind: 'clock' }, 'Start and time'], StartTimeWindow: ['Start time window', { kind: 'minutes', unit: 'min' }, 'Start and time'], RaceStartDelay: ['Race start delay', { kind: 'minutes', unit: 'min' }, 'Start and time'], AATTime: ['AAT time', { kind: 'minutes', unit: 'min' }, 'Start and time'], AAT: ['Assigned area task (AAT)', { list: yes }, 'Start and time'],
+    StartType: ['Start type', { list: { 0: 'Aerotow', 1: 'Winch', 2: 'Airstart' } }, 'Start and time'], StartHeight: ['Aerotow or airstart height', { unit: 'm' }, 'Start and time'], MaxStartGroundSpeed: ['Maximum start ground speed', { unit: 'km/h' }, 'Limits'], MaxWingLoading: ['Max wing loading', { unit: 'kg/m²', named: { 0: 'unlimited' } }, 'Limits'], BreakProb: ['Rope break probability', {}, 'Start and time'], RopeLength: ['Rope length', { unit: 'm' }, 'Start and time'], MaxTeams: ['Maximum teams', {}, 'Limits'], AcroFlight: ['Acro box', { list: yes }, 'Limits'],
+    IconsVisibleRange: ['Plane icons range', { unit: 'km' }, 'Realism'], ThermalHelpersRange: ['Thermal helpers range', { unit: 'km' }, 'Realism'], TurnpointHelpersRange: ['Turnpoint helpers range', { unit: 'km' }, 'Realism'],
+    AllowBugwipers: ['Allow bug wipers', { list: yes }, 'Realism'], AllowPDA: ['Allow PDA', { list: yes }, 'Realism'], AllowRealtimeScoring: ['Allow realtime scoring', { list: yes }, 'Realism'], AllowExternalView: ['Allow external view', { list: yes }, 'Realism'], AllowPadlockView: ['Allow padlock view', { list: yes }, 'Realism'], AllowSmoke: ['Allow smoke', { list: yes }, 'Realism'], AllowPlaneRecovery: ['Allow plane recovery', { list: yes }, 'Realism'], AllowHeightRecovery: ['Allow height recovery', { list: yes }, 'Realism'], AllowMidairCollisionRecovery: ['Allow mid-air collision recovery', { list: yes }, 'Realism'], AllowInstructorActions: ['Allow instructor actions', { list: yes }, 'Realism'],
+    PenaltyCloudFlying: ['Cloud flying, per minute', { unit: 'p' }, 'Penalties'], PenaltyPlaneRecovery: ['Plane recovery', { unit: 'p' }, 'Penalties'], PenaltyHeightRecovery: ['Height recovery', { unit: 'p' }, 'Penalties'], PenaltyWrongWindowEnterance: ['Wrong window entrance', { unit: 'p' }, 'Penalties'], PenaltyWindowCollision: ['Window collision', { unit: 'p' }, 'Penalties'], PenaltyAirspaceEnterance: ['Airspace entrance', { unit: 'p' }, 'Penalties'], PenaltyPenaltyZoneEnterance: ['Penalty zone entrance', { unit: 'p' }, 'Penalties'], PenaltyThermalHelpers: ['Thermal helpers, per minute', { unit: 'p' }, 'Penalties'], PenaltyStartSpeed: ['Start speed penalty, per km/h', { unit: 'p' }, 'Penalties'], PenaltyHighStart: ['High start penalty, per m', { unit: 'p', named: { 11: 'not started' } }, 'Penalties'], PenaltyLowFinish: ['Low finish penalty, per m', { unit: 'p' }, 'Penalties'],
+    RandomizeWeatherOnEachFlight: ['Randomize weather on each flight', { list: yes }, 'Weather'], ThermalsTemp: ['Temperature', { unit: '°C' }, 'Weather'], ThermalsDew: ['Dew point', { unit: '°C' }, 'Weather'], ThermalsInversionheight: ['Inversion height', { unit: 'm' }, 'Weather'], WindDir: ['Wind direction', { unit: '°' }, 'Weather'], WindSpeed: ['Wind speed', { unit: 'm/s' }, 'Weather'],
+    Class: ['Plane class', {}, 'Plane'], Name: ['Plane or zone name', {}, 'Plane'], Skin: ['Skin', {}, 'Plane'], Water: ['Water', { unit: 'kg' }, 'Plane'], FixedMass: ['Fixed ballast', { unit: 'kg' }, 'Plane'], Bugwipers: ['Bug wipers', { list: yes }, 'Plane']
+  };
+  TC.GROUPS = ['Airspace and cloud', 'Take-off', 'Start', 'All turnpoints', 'Single turnpoints', 'Finish', 'Start and time', 'Limits', 'Realism', 'Penalties', 'Weather', 'Plane', 'Task', 'Other'];
+  // key -> {label, group, ...how to show it}
+  TC.describe = function (key, last) {
+    const m = /^TP([A-Za-z]+?)(\d+|A|F)$/.exec(key), t = m && TP[m[1]];
+    if (t) {
+      const group = m[2] === 'A' ? 'All turnpoints' : m[2] === 'F' || +m[2] === last ? 'Finish' : m[2] === '1' ? 'Start' : m[2] === '0' ? 'Take-off' : 'Single turnpoints', prefix = group === 'Single turnpoints' ? `TP ${+m[2] - 1}: ` : '';
+      return { label: prefix + t[0], group, ...t[1] };
+    }
+    const k = K[key]; return k ? { label: k[0], group: k[2], ...k[1] } : { label: key, group: 'Other' };
+  };
+  const DAY0 = Date.UTC(1899, 11, 30);
+  TC.show = function (d, value) {
+    const n = +value; if (value === '' || value === undefined || isNaN(n)) return String(value ?? '');
+    if (d.list) return d.list[n] ?? String(value); if (d.named && d.named[n]) return d.named[n];
+    if (d.kind === 'date') return new Date(DAY0 + n * 864e5).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    if (d.kind === 'clock') { const min = Math.round(n * 60); return String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0'); }
+    if (d.kind === 'minutes') return +(n * 60).toFixed(1) + ' min';
+    return +n.toFixed(3) + (d.unit ? (d.unit === '°' ? '' : ' ') + d.unit : '');
+  };
+  // What stands in an input field, and back. Condor stores hours and days.
+  TC.toField = (d, v) => d.kind === 'date' ? new Date(DAY0 + Math.floor(+v || 0) * 864e5).toISOString().slice(0, 10) : d.kind === 'clock' ? TC.show(d, v) : d.kind === 'minutes' ? String(+((+v || 0) * 60).toFixed(2)) : String(v);
+  TC.fromField = function (d, s) {
+    if (d.kind === 'date') return s ? String((Date.parse(s + 'T00:00:00Z') - DAY0) / 864e5) : null;
+    if (d.kind === 'clock') { const m = /^(\d+):(\d+)/.exec(s); return m ? String(Math.fround(+m[1] + m[2] / 60)) : null; }
+    if (d.kind === 'minutes') return s.trim() === '' || isNaN(+s) ? null : String(Math.fround(+s / 60));
+    return s.trim() === '' ? null : s.trim();
+  };
+  TC.numeric = d => !!(d.unit || d.kind || d.named);
+
+  TC.parseTemplate = function (text) {
+    const rules = [], notes = [];
+    for (const raw of text.replace(/\ufeff/g, '').split(/\r\n|\n|\r/)) {
+      const line = raw.trim(); if (!line) continue; if (line[0] === '#') { notes.push(line); continue; }
+      const m = /^([^=<>]+?)\s*([=<>])\s*(.*)$/.exec(line); if (!m) continue;
+      const old = rules.find(r => r.key === m[1]); if (old) { old.op = m[2]; old.value = m[3]; } else rules.push({ key: m[1], op: m[2], value: m[3] });      // the last one counts, as before
+    }
+    return { rules, notes };
+  };
+  TC.templateText = function (t) {
+    const last = {}, out = [...t.notes]; let group = null;
+    for (const r of [...t.rules].map((r, i) => ({ ...r, g: TC.describe(r.key).group, i })).sort((a, b) => TC.GROUPS.indexOf(a.g) - TC.GROUPS.indexOf(b.g) || a.i - b.i)) { if (group !== null && r.g !== group) out.push(''); group = r.g; out.push(r.key + r.op + r.value); }
+    return out.join('\r\n') + '\r\n';
+  };
+  TC.setting = (t, key) => { const r = t && t.rules.find(r => r.key === key), n = r ? +r.value : NaN; return isFinite(n) && n >= 0 ? n : TC.DEFAULTS[key]; };
+
+  const same = (a, b) => { if (a === b) return true; if (a === '' || b === '' || isNaN(+a) || isNaN(+b)) return false; return Math.abs(a - b) <= 1e-5 * Math.max(1e-3, Math.abs(+b)); };
+  TC.keysOf = function (key, fpl) {
+    const m = /^(TP[A-Za-z]+?)([AF])$/.exec(key); if (!m || fpl.find(key).length) return [key];
+    return m[2] === 'F' ? [m[1] + fpl.last] : Array.from({ length: Math.max(0, fpl.last - 2) }, (_, i) => m[1] + (i + 2));
+  };
+  // Every setting of the task that breaks a rule -> [{rule, key, section, value, wanted}], and rules the task has nothing for
+  TC.compare = function (t, fpl) {
+    const wrong = [], missing = []; let checked = 0; const exact = new Set(t.rules.map(r => r.key));
+    for (const r of t.rules) {
+      if (r.key.startsWith('Check.')) continue;
+      for (const key of TC.keysOf(r.key, fpl)) {
+        if (key !== r.key && exact.has(key)) continue;                                   // a rule for one turnpoint goes before the one for all
+        const lines = fpl.find(key); if (!lines.length) { missing.push(key); continue; }
+        for (const l of lines) {
+          checked++; const v = +l.value, w = +r.value;
+          if (r.op === '=' ? !same(l.value, r.value) : isNaN(v) || isNaN(w) ? false : r.op === '<' ? v > w && !same(l.value, r.value) : v < w && !same(l.value, r.value)) wrong.push({ rule: r, key, section: l.section, value: l.value, wanted: r.value });
+        }
+      }
+    }
+    return { wrong, missing, checked };
+  };
+  TC.templateFrom = function (fpl) {
+    const skip = /^TP(Name|PosX|PosY|PosZ|Airport|Altitude)\d+$/, rules = Object.entries(TC.DEFAULTS).map(([key, v]) => ({ key, op: '=', value: String(v) })), seen = new Set();
+    for (const l of fpl.lines) {
+      if (!l.key || !['Task', 'GameOptions', 'Weather'].includes(l.section) || skip.test(l.key)) continue;
+      let key = l.key; const m = /^(TP[A-Za-z]+?)(\d+)$/.exec(key);
+      if (m) { const i = +m[2]; if (i === 0) continue; key = i === fpl.last ? m[1] + 'F' : i === 1 ? key : m[1] + 'A'; }
+      if (seen.has(key) || ['Landscape', 'Count', 'PZCount', 'DisabledAirspaces', 'WZCount', 'RandSeed'].includes(key) || /^PZ/.test(key)) continue;
+      seen.add(key); rules.push({ key, op: key === 'TPHeight1' ? '<' : '=', value: l.value });
+    }
+    return { rules, notes: [] };
+  };
+})();

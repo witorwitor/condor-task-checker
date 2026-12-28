@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Condor task checker</title>
+<style>/*LEAFLETSTYLE*/
+/*STYLE*/</style>
+</head>
+<body>
+<nav id="tabs" aria-label="Pages"><button data-id="check" aria-pressed="true">Task check</button><button data-id="template" aria-pressed="false">Templates</button><button data-id="folders" aria-pressed="false">Folders</button><button data-id="about" aria-pressed="false">About</button><span class="gap"></span><span id="made">Made with the help of Claude AI</span><span id="version"></span></nav>
+<section id="check" class="page">
+  <header>
+    <button id="open" class="main">Open task</button><input type="file" id="file" accept=".fpl" hidden>
+    <span id="task"></span>
+    <label>Template <select id="pick" aria-label="Template"></select></label>
+    <button id="allow" class="main" hidden>Allow access to folders</button>
+    <span class="gap"></span>
+    <div class="group" id="background" role="group" aria-label="Map background"></div>
+    <label title="Hides airspace that starts higher up. The checks always use all of it.">Airspace <select id="below"><option value="99999">all heights</option><option value="3500">starting below 3500 m</option><option value="2500">starting below 2500 m</option><option value="1500">starting below 1500 m</option><option value="0">hidden</option></select></label>
+    <button id="room" aria-pressed="true" title="Shades every place with less room between ground and airspace than the template wants">Little room</button>
+    <button id="weather" aria-pressed="false">Weather zones</button>
+    <label title="Map brightness">Brightness <input type="range" id="bright" min="25" max="100"></label>
+  </header>
+  <main id="views">
+    <div id="left">
+      <section id="map" aria-label="Map"></section>
+      <div id="split" class="split" title="Drag to make the map higher or lower"></div>
+      <section id="cross"><canvas id="section" aria-label="Cross section along the task"></canvas><div id="tip" hidden></div>
+        <div id="legend"><span><i class="cd"></i>Class C, D</span><span><i class="e"></i>Class E</span><span><i class="other"></i>Other airspace</span><span><i class="need"></i>Room needed</span></div>
+        <p id="noCross">The cross section appears here when a task and its landscape are open.</p></section>
+    </div>
+    <aside id="results" aria-label="Checks">
+      <div id="sum"></div><div id="fixes"></div><div id="list"></div>
+    </aside>
+    <div id="empty"><h1>Condor task checker</h1><p>Drop a Condor task (.fpl) here, or</p><button class="main" id="open2">Open task</button><p class="hint" id="first"></p></div>
+  </main>
+</section>
+<section id="template" class="page text" hidden>
+  <div class="head"><h2>Template</h2><select id="pick2" aria-label="Template to change"></select><button id="newFrom">New from open task</button><button id="newEmpty">New, empty</button><button id="importT">Import .txt</button><input type="file" id="fileT" accept=".txt" hidden><span class="hint" id="where"></span></div>
+  <div class="head"><label>Name <input id="tName" size="28" autocomplete="off"></label><button id="saveT" class="main">Save</button><button id="exportT">Download .txt</button><span id="dirty" class="hint"></span></div>
+  <p class="hint">Only the settings listed here are checked. "All turnpoints" means every turnpoint between start and finish.</p>
+  <div class="head"><label>Add a setting <select id="addKey"></select></label><button id="add">Add</button></div>
+  <div id="rules"></div>
+</section>
+<section id="folders" class="page text" hidden>
+  <div class="head"><h2>Folders</h2></div>
+  <p id="folderText"></p><div id="folderList"></div>
+  <div id="byHand"><div class="head"><h2>Landscape files by hand</h2></div><p>If you do not want to choose the Condor folder, or your browser cannot open folders, select the landscape's .air and .trn files together. You find them in Condor's Landscapes folder.</p><button id="hand">Choose .air and .trn</button><input type="file" id="fileL" accept=".air,.trn" multiple hidden></div>
+</section>
+<section id="about" class="page text" hidden>
+  <div class="head"><h2>About this page</h2></div>
+  <p><b>This website was created with the help of Claude AI.</b> The idea, the rules and the testing in Condor come from a Condor pilot. The code was written by Claude, an AI made by Anthropic.</p>
+  <p>Your files stay on your computer. The page reads and changes them in your browser and does not upload them. Only the map pictures come from the internet.</p>
+  <h3>What is checked</h3>
+  <ul><li><b>Template:</b> every setting in the template against the task.</li>
+  <li><b>Turnpoints:</b> a sector passes when it can be reached and left through areas with enough room between ground and the lowest active airspace. Part of it may be covered.</li>
+  <li><b>Legs:</b> a warning when the straight line crosses an area with too little room, an error when there is no way around it.</li>
+  <li><b>Release:</b> inside active airspace or not, and above or below cloud base.</li></ul>
+  <p>Airspace that is disabled in the task is left out everywhere. Penalty zones count as airspace.</p>
+  <h3>Good to know</h3>
+  <ul><li>Cloud base is worked out as 125 m for each degree between temperature and dew point. That agrees with what Condor shows, but it is not taken from Condor itself.</li>
+  <li>Where weather zones overlap, their weather is averaged. The border of a zone changes evenly into the weather around it.</li>
+  <li>Ways around airspace are looked for up to 40 km around the task.</li>
+  <li>This is a helper for a flight simulator. Never use it for real flying.</li></ul>
+</section>
+<div id="note" role="status" hidden></div>
+<dialog id="tasks"><div class="head"><h2>Open task</h2><input id="find" placeholder="Search" aria-label="Search tasks"><button id="browse">Another file…</button><button id="closeTasks">Close</button></div><div id="taskList"></div></dialog>
+<script>/*SCRIPT*/</script>
+</body>
+</html>
