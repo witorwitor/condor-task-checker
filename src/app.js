@@ -1,6 +1,6 @@
 // The controls: opening, checking, fixing, templates and folders
 (function () {
-  TC.VERSION = '0.2';
+  TC.VERSION = '0.3';
   const $ = id => document.getElementById(id), F = TC.files;
   const h = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) if (k === 'class') e.className = props[k]; else if (k.startsWith('on')) e.addEventListener(k.slice(2), props[k]); else e[k] = props[k]; e.append(...kids.flat().filter(c => c !== null && c !== undefined && c !== false)); return e; };
   const mem = { get: k => { try { return localStorage.getItem('tc-' + k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem('tc-' + k, v); } catch (e) { } } };
@@ -54,7 +54,7 @@
     if (fpl.penaltyBad) out.push({ level: 'warn', group: 'Airspace', title: 'Penalty zones could not be read', text: `${fpl.penaltyBad} penalty zones of this task are not checked or shown.` });
     app.findings = out; app.grid = grid; app.along = along; showFindings();
     document.body.classList.toggle('crossed', !!along);
-    if (terrain) { TC.map.task(fpl, terrain.projection); TC.map.airspace(+$('below').value ? air : [], +$('below').value); TC.map.room(grid, least); TC.map.weather(fpl.weather); if (fresh) { TC.map.size(); TC.map.fit(fpl); TC.map.placeNames(); } }
+    if (terrain) { TC.map.task(fpl, terrain.projection, fpl.startType === 1 ? 0 : TC.setting(t, 'Check.ReleaseDistance') * 1000); TC.map.airspace(+$('below').value ? air : [], +$('below').value); TC.map.room(grid, least); TC.map.weather(fpl.weather); if (fresh) { TC.map.size(); TC.map.fit(fpl); TC.map.placeNames(); } }
     TC.section.set(along ? { along, fpl, least, release: TC.release(fpl, terrain) } : null);
   }
   const SIGN = { error: '×', warn: '!', note: 'i', ok: '✓' }, ORDER = { error: 0, warn: 1, note: 2, ok: 3 };
@@ -62,7 +62,7 @@
     const all = app.findings, n = l => all.filter(f => f.level === l).length, many = (k, a, b) => `${k} ${k === 1 ? a : b}`, e = n('error'), w = n('warn');
     const chip = (l, t) => h('span', { class: l }, h('i', { class: 'mark', ariaHidden: true, style: 'font-style:normal' }, SIGN[l]), t);
     $('sum').replaceChildren(...(e || w ? [e && chip('error', many(e, 'error', 'errors')), w && chip('warn', many(w, 'warning', 'warnings'))].filter(Boolean) : [chip('ok', 'No problems found')]));
-    const fixable = all.filter(f => f.edits && !f.own);
+    const fixable = all.filter(f => f.edits);
     $('fixes').replaceChildren(...(fixable.length ? [h('button', { class: 'main', id: 'fixAll', onclick: attempt(() => fix(fixable)) }, fixable.length === 1 ? 'Fix 1 setting' : `Fix all ${fixable.length} settings`), h('span', { class: 'hint' }, app.handle ? 'Overwrites the task file.' : 'Downloads the fixed task file.')] : []));
     const groups = [...new Set(all.map(f => f.group))];
     $('list').replaceChildren(...groups.flatMap(g => [h('h2', {}, g), ...all.filter(f => f.group === g).sort((a, b) => ORDER[a.level] - ORDER[b.level]).map(row)]));
@@ -71,8 +71,8 @@
     const go = f.at || f.leg !== undefined, move = () => { if (!app.land || !app.land.terrain) return; const P = app.fpl.points, a = f.at || [(P[f.leg].x + P[f.leg + 1].x) / 2, (P[f.leg].y + P[f.leg + 1].y) / 2]; TC.map.go(a[0], a[1], !!f.at); };
     const press = fn => ev => { ev.stopPropagation(); fn(); };
     return h('div', { class: `item ${f.level}${go ? ' go' : ''}`, onclick: go ? move : () => { }, title: go ? 'Show on the map' : '' }, h('i', { class: 'mark', style: 'font-style:normal', ariaLabel: { error: 'Error', warn: 'Warning', note: 'Note', ok: 'Fine' }[f.level] }, SIGN[f.level]),
-      h('div', {}, h('b', {}, f.title), f.now !== undefined && h('p', {}, 'Now ', h('s', {}, f.now), ', template: ', h('em', {}, f.wanted)), f.text && h('p', {}, f.text), f.own && f.edits && h('button', { class: 'big', onclick: press(attempt(() => fix([f]))) }, f.fixLabel), f.act && h('button', { class: 'big', onclick: press(f.act) }, f.actLabel)),
-      !f.own && f.edits && h('button', { onclick: press(attempt(() => fix([f]))) }, f.fixLabel));
+      h('div', {}, h('b', {}, f.title), f.now !== undefined && h('p', {}, 'Now ', h('s', {}, f.now), ', template: ', h('em', {}, f.wanted)), f.text && h('p', {}, f.text), f.list && h('ul', {}, f.list.map(x => h('li', {}, x))), (f.fixes || []).map(x => h('button', { class: 'big', title: x.title || '', onclick: press(attempt(() => fix([x]))) }, x.label)), f.act && h('button', { class: 'big', onclick: press(f.act) }, f.actLabel)),
+      f.edits && h('button', { onclick: press(attempt(() => fix([f]))) }, f.fixLabel));
   }
   async function fix(list) {
     const equal = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -80,7 +80,7 @@
       const now = new Uint8Array(await (await app.handle.getFile()).arrayBuffer());
       if (!equal(now, app.bytes)) { await openTask(await app.handle.getFile(), app.handle); return say('The task was changed outside this page in the meantime, so it was opened again. Nothing was fixed yet.', true); }
     }
-    const fpl = new TC.Fpl(app.bytes); fpl.set(list.flatMap(f => f.edits)); const bytes = fpl.bytes();
+    const fpl = new TC.Fpl(app.bytes); fpl.set(list.flatMap(f => f.edits || [])); for (const f of list) if (f.change) f.change(fpl); const bytes = fpl.bytes();
     if (app.handle) await F.write(app.handle, bytes); else F.download(app.name, bytes);
     app.fpl = fpl; app.bytes = bytes; await check(); say(app.handle ? `Saved in ${app.name}.` : `${app.name} was downloaded. Put it in place of the old file.`);
   }

@@ -699,7 +699,7 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; pad
 .mark { flex: none; width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-content: center; font-size: 13px; font-weight: 700; color: #0f1115; line-height: 1; } .error .mark { background: var(--bad); } .warn .mark { background: var(--warn); } .ok .mark { background: var(--good); } .note .mark { background: #9aa3b0; }
 #sum span { display: inline-flex; gap: 7px; align-items: center; }
 #list h2 { margin: 18px 0 4px; } h2 { font-size: 16px; margin: 0; } h3 { font-size: 14px; margin: 18px 0 4px; }
-.item { display: flex; gap: 9px; padding: 8px 6px; border-bottom: 1px solid var(--line); align-items: flex-start; } .item.go { cursor: pointer; } .item.go:hover { background: #22262d; } .item > div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .item b { font-weight: 600; } .item p { margin: 2px 0 0; color: var(--soft); font-size: 13px; } .item button { flex: none; padding: 2px 10px; font-size: 13px; background: #1b3f6d; border-color: #2370cd; } .item button:hover { background: #1b64be; } .item .big { margin-top: 6px; } .item s { color: var(--bad); text-decoration: none; } .item em { font-style: normal; color: var(--good); }
+.item { display: flex; gap: 9px; padding: 8px 6px; border-bottom: 1px solid var(--line); align-items: flex-start; } .item.go { cursor: pointer; } .item.go:hover { background: #22262d; } .item > div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .item b { font-weight: 600; } .item p { margin: 2px 0 0; color: var(--soft); font-size: 13px; } .item button { flex: none; padding: 2px 10px; font-size: 13px; background: #1b3f6d; border-color: #2370cd; } .item button:hover { background: #1b64be; } .item .big { margin: 6px 6px 0 0; text-align: left; } .item ul { margin: 4px 0 0; padding-left: 18px; color: var(--soft); font-size: 13px; } .item s { color: var(--bad); text-decoration: none; } .item em { font-style: normal; color: var(--good); }
 .hint { color: var(--soft); font-size: 12.5px; }
 #note { position: fixed; left: 50%; bottom: 34px; z-index: 2000; transform: translateX(-50%); max-width: 80%; background: #2c313a; border: 1px solid #4a505b; border-radius: 8px; padding: 9px 16px; }
 #empty { position: absolute; inset: 0; z-index: 1100; display: grid; place-content: center; justify-items: center; gap: 6px; background: rgba(15, 17, 21, .82); text-align: center; } #empty h1, #empty p { margin: 0; } #empty p { color: var(--soft); margin-bottom: 8px; max-width: 460px; } .loaded #empty { display: none; }
@@ -767,7 +767,7 @@ dialog { width: min(720px, 92vw); max-height: 80vh; background: var(--panel); co
   <li><b>Turnpoints:</b> a sector passes when it can be reached and left through areas with enough room between ground and the lowest active airspace. Part of it may be covered.</li>
   <li><b>Legs:</b> a warning when the straight line crosses an area with too little room, an error when there is no way around it.</li>
   <li><b>Rain:</b> a warning when a weather zone with overdevelopment touches a turnpoint sector at any time while the task is flown. Moving zones are followed, and the border of a zone counts.</li>
-  <li><b>Release:</b> inside active airspace or not, and above or below cloud base.</li></ul>
+  <li><b>Release:</b> inside or close to active airspace, and above or below cloud base. You can disable the airspace, lower the release, or add a weather zone with higher clouds.</li></ul>
   <p>Airspace that is disabled in the task is left out everywhere. Penalty zones count as airspace.</p>
   <h3>Good to know</h3>
   <ul><li>Cloud base is worked out as 125 m for each degree between temperature and dew point. That agrees with what Condor shows, but it is not taken from Condor itself.</li>
@@ -830,6 +830,15 @@ var TC = globalThis.TC = {};
     }
     return best;
   };
+  // The nearest place on an outline -> {x, y, d}
+  TC.nearest = function (P, x, y) {
+    let best = { d: Infinity };
+    for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+      const [ax, ay] = P[j], dx = P[i][0] - ax, dy = P[i][1] - ay, l = dx * dx + dy * dy, u = l ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l)) : 0, px = ax + u * dx, py = ay + u * dy, d = Math.hypot(x - px, y - py);
+      if (d < best.d) best = { x: px, y: py, d };
+    }
+    return best;
+  };
   TC.bounds = P => P.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [Infinity, Infinity, -Infinity, -Infinity]);
   // The outer edge of a zone's border, as Condor's editor and CLK draw it: each side moved out, corners cut with one point in the middle
   TC.zoneEdge = function (P, border) {
@@ -853,7 +862,7 @@ var TC = globalThis.TC = {};
     for (let z = 0; ; z++) {
       const s = 'WeatherZone' + z; if (fpl.get('ThermalsTemp', s) === undefined) break;
       const points = []; for (let i = 0; i < fpl.num('PointCount', s, 0); i++) points.push([fpl.num(`Polygon${i}X`, s), fpl.num(`Polygon${i}Y`, s)]);
-      zones.push({ name: fpl.get('Name', s) || (z ? 'Zone ' + z : 'Base'), points, border: fpl.num('BorderWidth', s, 0), over: fpl.num('ThermalsOverdevelopment', s, 0) * 100, moveDir: fpl.num('MoveDir', s, 0), moveSpeed: fpl.num('MoveSpeed', s, 0), temp: fpl.num('ThermalsTemp', s), dew: fpl.num('ThermalsDew', s), inversion: fpl.num('ThermalsInversionheight', s, Infinity) });
+      zones.push({ index: z, name: fpl.get('Name', s) || (z ? 'Zone ' + z : 'Base'), points, border: fpl.num('BorderWidth', s, 0), over: fpl.num('ThermalsOverdevelopment', s, 0) * 100, moveDir: fpl.num('MoveDir', s, 0), moveSpeed: fpl.num('MoveSpeed', s, 0), temp: fpl.num('ThermalsTemp', s), dew: fpl.num('ThermalsDew', s), inversion: fpl.num('ThermalsInversionheight', s, Infinity) });
     }
     if (!zones.length) { const temp = fpl.num('ThermalsTemp'), dew = fpl.num('ThermalsDew'); if (isFinite(temp) && isFinite(dew)) zones.push({ name: 'Base', points: [], border: 0, temp, dew, inversion: fpl.num('ThermalsInversionheight', undefined, Infinity) }); }
     return zones.length ? { base: zones[0], zones: zones.slice(1).filter(z => z.points.length > 2 && z.points.flat().every(isFinite)) } : null;
@@ -861,6 +870,19 @@ var TC = globalThis.TC = {};
   TC.cloudOf = z => { const base = Math.max(0, TC.PER_DEGREE * (z.temp - z.dew)); return { name: z.name, base, inversion: z.inversion, blue: z.inversion < base }; };
   // How far a zone has moved so many seconds after the task's start time, in Condor's metres. As in CLK.
   TC.zoneMoved = (z, seconds) => { const d = z.moveSpeed * seconds, a = z.moveDir * Math.PI / 180; return [-Math.sin(a) * d, Math.cos(a) * d]; };
+  // A zone of 8 by 8 km around the release whose clouds are high enough, or null. It goes first, so that it counts before other zones
+  // (Condor's manual), and it is made warm enough for the average with them to be high enough too.
+  TC.releaseZone = function (w, x, y, need) {
+    const count = w.zones.length + 1; if (count >= 8) return null;
+    const from = [...w.zones].sort((a, b) => TC.zoneWeight(b, x, y) - TC.zoneWeight(a, x, y)).find(z => TC.zoneWeight(z, x, y) > 0) || w.base, now = TC.cloudOf(from), R = 4000;
+    const points = [[x - R, y + R], [x - R, y - R], [x + R, y - R], [x + R, y + R]];       // either way round is fine: Condor writes both
+    for (let warmer = 0; warmer <= 45; warmer += 0.1) {
+      const spread = from.temp - from.dew + warmer, temp = Math.min(from.temp + warmer, Math.max(from.temp, 40)), dew = temp - spread; if (dew < -15) return null;
+      const base = TC.PER_DEGREE * spread, z = { name: 'Release cloud base', points, border: 2000, moveDir: 0, moveSpeed: 0, over: 0, temp: +temp.toFixed(2), dew: +dew.toFixed(2), inversion: Math.round(base + Math.max(300, now.inversion - now.base)), source: from.index };
+      if (base < need) continue; const got = TC.weatherAt({ base: w.base, zones: [z, ...w.zones] }, x, y); if (got.base >= need && !got.blue) return z;
+    }
+    return null;
+  };
   TC.zoneWeight = (z, x, y) => TC.inside(z.points, x, y) ? 1 : z.border > 0 ? Math.max(0, 1 - TC.toOutline(z.points, x, y) / z.border) : 0;
   TC.weatherAt = function (w, x, y) {
     const near = w.zones.map(zone => ({ zone, weight: TC.zoneWeight(zone, x, y) })).filter(n => n.weight > 0), sum = near.reduce((s, n) => s + n.weight, 0), most = Math.max(0, ...near.map(n => n.weight));
@@ -899,6 +921,21 @@ var TC = globalThis.TC = {};
       }
       this.read();
     }
+    // Adds a weather zone as number 1. The others move up; everything not mentioned is copied from the zone it is based on.
+    addZone(z) {
+      const name = k => 'WeatherZone' + k, own = k => this.lines.filter(l => l.section === name(k)), copy = own(z.source).filter(l => l.key && !/^Polygon/.test(l.key)), eol = copy[0].eol;
+      const put = { Name: z.name, PointCount: z.points.length, MoveDir: z.moveDir, MoveSpeed: z.moveSpeed, BorderWidth: z.border, ThermalsTemp: z.temp, ThermalsDew: z.dew, ThermalsInversionheight: z.inversion, ThermalsOverdevelopment: 0 }, out = [`[${name(1)}]`];
+      for (const l of copy) { out.push(l.key in put ? `${l.key}=${put[l.key]}` : l.text); if (l.key === 'PointCount') z.points.forEach(([x, y], i) => out.push(`Polygon${i}X=${+x.toFixed(3)}`, `Polygon${i}Y=${+y.toFixed(3)}`)); }
+      out.push(''); const base = own(0), at = this.lines.indexOf(base[base.length - 1]) + 1, count = this.num('WZCount', undefined, 1);
+      for (const l of this.lines) { const m = /^\s*\[WeatherZone(\d+)\]\s*$/.exec(l.text); if (m && +m[1] > 0) l.text = `[${name(+m[1] + 1)}]`; }
+      this.lines.splice(at, 0, ...out.map(text => ({ text, eol }))); this.again(); this.set([{ key: 'WZCount', value: count + 1 }]);
+    }
+    disable(list) {
+      const value = [...new Set([...this.disabled, ...list])].sort((a, b) => a - b).join(',');
+      if (this.find('DisabledAirspaces', 'Task').length) return this.set([{ key: 'DisabledAirspaces', section: 'Task', value }]);
+      const last = this.lines.map(l => l.section === 'Task' && !!l.key).lastIndexOf(true); this.lines.splice(last + 1, 0, { text: 'DisabledAirspaces=' + value, eol: this.lines[last].eol || '\r\n' }); this.again();
+    }
+    again() { const f = new Fpl(this.bytes()); this.lines = f.lines; this.read(); }
     bytes() { return toBytes(this.lines.map(l => l.text + l.eol).join('')); }
 
     read() {
@@ -1028,11 +1065,12 @@ var TC = globalThis.TC = {};
 // TP...A = all turnpoints between start and finish, TP...F = finish, 1 = start, 0 = take-off. Lines with # are notes.
 // The settings of this page's own checks live in the same file: Check.MinRoom and the others in TC.DEFAULTS.
 (function () {
-  TC.DEFAULTS = { 'Check.MinRoom': 1000, 'Check.CloudMargin': 200, 'Check.MaxOverdevelopment': 0, 'Check.SlowSpeed': 80 };
+  TC.DEFAULTS = { 'Check.MinRoom': 1000, 'Check.CloudMargin': 200, 'Check.MaxOverdevelopment': 0, 'Check.SlowSpeed': 80, 'Check.ReleaseDistance': 5, 'Check.ReleaseHeight': 300 };
   const yes = { 0: 'No', 1: 'Yes' };
   const TP = { SectorType: ['Sector type', { list: { 0: 'Classic', 1: 'Window' } }], SectorDirection: ['Sector direction', {}], Radius: ['Radius', { unit: 'm' }], Angle: ['Sector angle', { unit: '°' }], Altitude: ['Window altitude', { unit: 'm' }], Width: ['Minimum altitude', { unit: 'm' }], Height: ['Maximum altitude', { unit: 'm' }], Azimuth: ['Direction', { unit: '°' }], PosX: ['Position X', { unit: 'm' }], PosY: ['Position Y', { unit: 'm' }], PosZ: ['Ground height', { unit: 'm' }], Airport: ['Airport', { list: yes }], Name: ['Name', {}] };
   const K = {
     'Check.MinRoom': ['Least room between ground and airspace', { unit: 'm' }, 'Airspace and weather'], 'Check.CloudMargin': ['Release at least this far below cloud base', { unit: 'm' }, 'Airspace and weather'],
+    'Check.ReleaseDistance': ['No airspace this close to the release', { unit: 'km' }, 'Airspace and weather'], 'Check.ReleaseHeight': ['Airspace near the release counts when this close to its height', { unit: 'm' }, 'Airspace and weather'],
     'Check.MaxOverdevelopment': ['Rain warning when overdevelopment is above', { unit: '%' }, 'Airspace and weather'], 'Check.SlowSpeed': ['Slowest speed around the task, for the rain check', { unit: 'km/h' }, 'Airspace and weather'],
     Landscape: ['Landscape', {}, 'Task'], TaskDate: ['Task date', { kind: 'date' }, 'Start and time'], StartTime: ['Start time', { kind: 'clock' }, 'Start and time'], StartTimeWindow: ['Start time window', { kind: 'minutes', unit: 'min' }, 'Start and time'], RaceStartDelay: ['Race start delay', { kind: 'minutes', unit: 'min' }, 'Start and time'], AATTime: ['AAT time', { kind: 'minutes', unit: 'min' }, 'Start and time'], AAT: ['Assigned area task (AAT)', { list: yes }, 'Start and time'],
     StartType: ['Start type', { list: { 0: 'Aerotow', 1: 'Winch', 2: 'Airstart' } }, 'Start and time'], StartHeight: ['Aerotow or airstart height', { unit: 'm' }, 'Start and time'], MaxStartGroundSpeed: ['Maximum start ground speed', { unit: 'km/h' }, 'Limits'], MaxWingLoading: ['Max wing loading', { unit: 'kg/m²', named: { 0: 'unlimited' } }, 'Limits'], BreakProb: ['Rope break probability', {}, 'Start and time'], RopeLength: ['Rope length', { unit: 'm' }, 'Start and time'], MaxTeams: ['Maximum teams', {}, 'Limits'], AcroFlight: ['Acro box', { list: yes }, 'Limits'],
@@ -1203,19 +1241,30 @@ var TC = globalThis.TC = {};
     if (!r) { add('note', 'Winch launch: release not checked', 'The release height of a winch launch is not in the task file.'); return out; }
     const at = [r.x, r.y];
     if (air && terrain) {
-      const hit = air.filter(a => TC.covers(a, r.x, r.y) && r.altitude >= TC.floorAt(a, r.ground) && r.altitude < TC.topAt(a, r.ground));
-      for (const a of hit) add('error', 'Release is inside airspace', `${a.name || a.cls} (${a.cls}) from ${TC.levelText(a.low)} to ${TC.levelText(a.high)}. The release is at ${num(r.altitude)} m.`, { at });
-      if (!hit.length) add('ok', 'Release is clear of airspace', `Released at ${num(r.altitude)} m: ${num(r.above)} m above ground of ${num(r.ground)} m.`, { at });
+      const far = TC.setting(t, 'Check.ReleaseDistance') * 1000, high = TC.setting(t, 'Check.ReleaseHeight'), inside = [], near = [];
+      for (const a of air) {
+        const d = TC.covers(a, r.x, r.y) ? 0 : TC.nearest(a.points, r.x, r.y), away = d ? d.d : 0; if (away > far) continue;
+        const g = d ? terrain.ground(d.x, d.y) : r.ground, low = TC.floorAt(a, g), top = TC.topAt(a, g); if (top <= g) continue;
+        if (!d && r.altitude >= low && r.altitude < top) inside.push({ a, away }); else if (low <= r.altitude + high && top >= r.altitude - high) near.push({ a, away });
+      }
+      const line = ({ a, away }) => `${a.name || a.cls} (${a.cls}), ${TC.levelText(a.low)} to ${TC.levelText(a.high)}${away ? `, ${km(away)} km away` : ', above or below the release'}`;
+      const off = list => { const can = list.filter(q => !q.a.penalty), one = (l, label) => ({ label, title: 'Disables it in this task, everywhere on the map', change: f => f.disable(l.map(q => q.a.index)) }); return [...can.map(q => one([q], `Disable ${q.a.name || q.a.cls}`)), ...(can.length > 1 ? [one(can, `Disable all ${can.length}`)] : [])]; };
+      const how = list => (list.some(q => q.a.penalty) ? ' A penalty zone can only be changed in Condor.' : '') + (list.some(q => !q.a.penalty) ? ' Disabling airspace counts for the whole task.' : '');
+      near.sort((p, q) => p.away - q.away);
+      if (inside.length) add('error', 'Release is inside airspace', `The release is at ${num(r.altitude)} m.${how(inside)}`, { at, list: inside.map(q => line(q).replace(', above or below the release', '')), fixes: off(inside) });
+      if (near.length) add('warn', 'Airspace close to the release', `Within ${km(far)} km, at or near the release height of ${num(r.altitude)} m.${how(near)}`, { at, list: near.map(line), fixes: off(near) });
+      if (!inside.length && !near.length) add('ok', 'Release is clear of airspace', `Released at ${num(r.altitude)} m: ${num(r.above)} m above ground of ${num(r.ground)} m. No airspace near that height within ${km(far)} km.`, { at });
     }
     if (!r.weather) { add('note', 'Cloud base not checked', 'No weather was found in this task.'); return out; }
-    const w = r.weather, lower = base => { const v = Math.floor((base - margin) / 50) * 50; return v >= 300 && v < r.above ? { edits: [{ key: 'StartHeight', section: fpl.find('StartHeight')[0].section, value: String(v) }], fixLabel: `Lower release to ${num(v)} m`, own: true } : {}; };
+    const w = r.weather, lower = base => { const v = Math.floor((base - margin) / 50) * 50; return v >= 300 && v < r.above ? [{ label: `Lower release to ${num(v)} m`, edits: [{ key: 'StartHeight', section: fpl.find('StartHeight')[0].section, value: String(v) }] }] : []; };
+    const lift = () => { const z = TC.releaseZone(fpl.weather, r.x, r.y, r.above + margin); return z ? [{ label: `Add weather zone with cloud base ${num(TC.cloudOf(z).base)} m`, title: `8 by 8 km around the release, ${z.temp} °C, dew point ${z.dew} °C`, change: f => f.addZone(z) }] : []; };
     const where = w.parts.length > 1 ? `average of the zones ${w.name}` : w.name === 'Base' ? 'base weather' : `weather zone ${w.name}`;
     if (w.blue) add('ok', 'Blue thermals at the release', `The inversion (${num(w.inversion)} m) is below cloud base (${num(w.base)} m), so there are no clouds (${where}).`, { at });
     else if (r.above > w.base - margin) {
-      const fix = lower(w.base), tail = fix.edits ? '' : ' The release cannot be lowered enough, so the weather needs a change.';
-      add(r.above >= w.base ? 'error' : 'warn', r.above >= w.base ? 'Release is potentially in cloud' : 'Release is close to cloud base', `Release ${num(r.above)} m above ground, cloud base about ${num(w.base)} m (${where}). At least ${num(margin)} m below cloud is wanted.${tail}`, { at, ...fix });
+      const fixes = [...lower(w.base), ...lift()], tail = fixes.length ? '' : ' The release cannot be lowered enough, so the weather needs a change.';
+      add(r.above >= w.base ? 'error' : 'warn', r.above >= w.base ? 'Release is potentially in cloud' : 'Release is close to cloud base', `Release ${num(r.above)} m above ground, cloud base about ${num(w.base)} m (${where}). At least ${num(margin)} m below cloud is wanted.${tail}`, { at, fixes });
     } else add('ok', 'Release is below cloud', `Release ${num(r.above)} m above ground, cloud base about ${num(w.base)} m (${where}).`, { at });
-    if (w.parts.length > 1) { const low = w.parts.filter(p => !p.blue && r.above > p.base - margin).sort((a, b) => a.base - b.base)[0]; if (low && (w.blue || r.above <= w.base - margin)) add('note', 'One of the overlapping zones has lower clouds', `On its own, ${low.name} has a cloud base of about ${num(low.base)} m. The average is fine, but some clouds may be lower.`, { at, ...lower(low.base) }); }
+    if (w.parts.length > 1) { const low = w.parts.filter(p => !p.blue && r.above > p.base - margin).sort((a, b) => a.base - b.base)[0]; if (low && (w.blue || r.above <= w.base - margin)) add('note', 'One of the overlapping zones has lower clouds', `On its own, ${low.name} has a cloud base of about ${num(low.base)} m. The average is fine, but some clouds may be lower.`, { at, fixes: lower(low.base) }); }
     if (fpl.num('RandomizeWeatherOnEachFlight', undefined, 0) === 1) add('note', 'The weather changes on each flight', 'Condor will vary the weather, so the cloud base can differ from the one worked out here.');
     return out;
   };
@@ -1412,9 +1461,10 @@ var TC = globalThis.TC = {};
     }
     M.placeNames();
   };
-  M.task = function (fpl, p) {
+  M.task = function (fpl, p, around) {
     project = p; const T = layers.task; T.clearLayers(); const o = { renderer: M.renderer }, pts = fpl.points.map(q => [q.x, q.y]);
     L.polyline(LL(pts), { ...o, color: '#0f1115', weight: 6, opacity: 0.8, interactive: false }).addTo(T); L.polyline(LL(pts), { ...o, color: '#fff', weight: 2.5, interactive: false }).addTo(T);
+    if (around) L.polygon(LL(Array.from({ length: 72 }, (_, k) => [pts[0][0] + Math.cos(k * Math.PI / 36) * around, pts[0][1] + Math.sin(k * Math.PI / 36) * around])), { ...o, color: '#fff', weight: 1.2, dashArray: '3 5', fill: false, interactive: false }).addTo(T);      // where airspace near the release is looked for
     const middle = (Math.min(...pts.map(q => q[0])) + Math.max(...pts.map(q => q[0]))) / 2;      // names point outwards
     fpl.points.forEach((q, i) => {
       const side = i === 1 ? 'bottom' : q.x > middle ? 'left' : 'right';
@@ -1490,7 +1540,7 @@ var TC = globalThis.TC = {};
 
 // The controls: opening, checking, fixing, templates and folders
 (function () {
-  TC.VERSION = '0.2';
+  TC.VERSION = '0.3';
   const $ = id => document.getElementById(id), F = TC.files;
   const h = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) if (k === 'class') e.className = props[k]; else if (k.startsWith('on')) e.addEventListener(k.slice(2), props[k]); else e[k] = props[k]; e.append(...kids.flat().filter(c => c !== null && c !== undefined && c !== false)); return e; };
   const mem = { get: k => { try { return localStorage.getItem('tc-' + k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem('tc-' + k, v); } catch (e) { } } };
@@ -1544,7 +1594,7 @@ var TC = globalThis.TC = {};
     if (fpl.penaltyBad) out.push({ level: 'warn', group: 'Airspace', title: 'Penalty zones could not be read', text: `${fpl.penaltyBad} penalty zones of this task are not checked or shown.` });
     app.findings = out; app.grid = grid; app.along = along; showFindings();
     document.body.classList.toggle('crossed', !!along);
-    if (terrain) { TC.map.task(fpl, terrain.projection); TC.map.airspace(+$('below').value ? air : [], +$('below').value); TC.map.room(grid, least); TC.map.weather(fpl.weather); if (fresh) { TC.map.size(); TC.map.fit(fpl); TC.map.placeNames(); } }
+    if (terrain) { TC.map.task(fpl, terrain.projection, fpl.startType === 1 ? 0 : TC.setting(t, 'Check.ReleaseDistance') * 1000); TC.map.airspace(+$('below').value ? air : [], +$('below').value); TC.map.room(grid, least); TC.map.weather(fpl.weather); if (fresh) { TC.map.size(); TC.map.fit(fpl); TC.map.placeNames(); } }
     TC.section.set(along ? { along, fpl, least, release: TC.release(fpl, terrain) } : null);
   }
   const SIGN = { error: '×', warn: '!', note: 'i', ok: '✓' }, ORDER = { error: 0, warn: 1, note: 2, ok: 3 };
@@ -1552,7 +1602,7 @@ var TC = globalThis.TC = {};
     const all = app.findings, n = l => all.filter(f => f.level === l).length, many = (k, a, b) => `${k} ${k === 1 ? a : b}`, e = n('error'), w = n('warn');
     const chip = (l, t) => h('span', { class: l }, h('i', { class: 'mark', ariaHidden: true, style: 'font-style:normal' }, SIGN[l]), t);
     $('sum').replaceChildren(...(e || w ? [e && chip('error', many(e, 'error', 'errors')), w && chip('warn', many(w, 'warning', 'warnings'))].filter(Boolean) : [chip('ok', 'No problems found')]));
-    const fixable = all.filter(f => f.edits && !f.own);
+    const fixable = all.filter(f => f.edits);
     $('fixes').replaceChildren(...(fixable.length ? [h('button', { class: 'main', id: 'fixAll', onclick: attempt(() => fix(fixable)) }, fixable.length === 1 ? 'Fix 1 setting' : `Fix all ${fixable.length} settings`), h('span', { class: 'hint' }, app.handle ? 'Overwrites the task file.' : 'Downloads the fixed task file.')] : []));
     const groups = [...new Set(all.map(f => f.group))];
     $('list').replaceChildren(...groups.flatMap(g => [h('h2', {}, g), ...all.filter(f => f.group === g).sort((a, b) => ORDER[a.level] - ORDER[b.level]).map(row)]));
@@ -1561,8 +1611,8 @@ var TC = globalThis.TC = {};
     const go = f.at || f.leg !== undefined, move = () => { if (!app.land || !app.land.terrain) return; const P = app.fpl.points, a = f.at || [(P[f.leg].x + P[f.leg + 1].x) / 2, (P[f.leg].y + P[f.leg + 1].y) / 2]; TC.map.go(a[0], a[1], !!f.at); };
     const press = fn => ev => { ev.stopPropagation(); fn(); };
     return h('div', { class: `item ${f.level}${go ? ' go' : ''}`, onclick: go ? move : () => { }, title: go ? 'Show on the map' : '' }, h('i', { class: 'mark', style: 'font-style:normal', ariaLabel: { error: 'Error', warn: 'Warning', note: 'Note', ok: 'Fine' }[f.level] }, SIGN[f.level]),
-      h('div', {}, h('b', {}, f.title), f.now !== undefined && h('p', {}, 'Now ', h('s', {}, f.now), ', template: ', h('em', {}, f.wanted)), f.text && h('p', {}, f.text), f.own && f.edits && h('button', { class: 'big', onclick: press(attempt(() => fix([f]))) }, f.fixLabel), f.act && h('button', { class: 'big', onclick: press(f.act) }, f.actLabel)),
-      !f.own && f.edits && h('button', { onclick: press(attempt(() => fix([f]))) }, f.fixLabel));
+      h('div', {}, h('b', {}, f.title), f.now !== undefined && h('p', {}, 'Now ', h('s', {}, f.now), ', template: ', h('em', {}, f.wanted)), f.text && h('p', {}, f.text), f.list && h('ul', {}, f.list.map(x => h('li', {}, x))), (f.fixes || []).map(x => h('button', { class: 'big', title: x.title || '', onclick: press(attempt(() => fix([x]))) }, x.label)), f.act && h('button', { class: 'big', onclick: press(f.act) }, f.actLabel)),
+      f.edits && h('button', { onclick: press(attempt(() => fix([f]))) }, f.fixLabel));
   }
   async function fix(list) {
     const equal = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -1570,7 +1620,7 @@ var TC = globalThis.TC = {};
       const now = new Uint8Array(await (await app.handle.getFile()).arrayBuffer());
       if (!equal(now, app.bytes)) { await openTask(await app.handle.getFile(), app.handle); return say('The task was changed outside this page in the meantime, so it was opened again. Nothing was fixed yet.', true); }
     }
-    const fpl = new TC.Fpl(app.bytes); fpl.set(list.flatMap(f => f.edits)); const bytes = fpl.bytes();
+    const fpl = new TC.Fpl(app.bytes); fpl.set(list.flatMap(f => f.edits || [])); for (const f of list) if (f.change) f.change(fpl); const bytes = fpl.bytes();
     if (app.handle) await F.write(app.handle, bytes); else F.download(app.name, bytes);
     app.fpl = fpl; app.bytes = bytes; await check(); say(app.handle ? `Saved in ${app.name}.` : `${app.name} was downloaded. Put it in place of the old file.`);
   }

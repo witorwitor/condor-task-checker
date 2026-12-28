@@ -43,6 +43,15 @@
     }
     return best;
   };
+  // The nearest place on an outline -> {x, y, d}
+  TC.nearest = function (P, x, y) {
+    let best = { d: Infinity };
+    for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+      const [ax, ay] = P[j], dx = P[i][0] - ax, dy = P[i][1] - ay, l = dx * dx + dy * dy, u = l ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l)) : 0, px = ax + u * dx, py = ay + u * dy, d = Math.hypot(x - px, y - py);
+      if (d < best.d) best = { x: px, y: py, d };
+    }
+    return best;
+  };
   TC.bounds = P => P.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [Infinity, Infinity, -Infinity, -Infinity]);
   // The outer edge of a zone's border, as Condor's editor and CLK draw it: each side moved out, corners cut with one point in the middle
   TC.zoneEdge = function (P, border) {

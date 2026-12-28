@@ -66,9 +66,10 @@
     }
     M.placeNames();
   };
-  M.task = function (fpl, p) {
+  M.task = function (fpl, p, around) {
     project = p; const T = layers.task; T.clearLayers(); const o = { renderer: M.renderer }, pts = fpl.points.map(q => [q.x, q.y]);
     L.polyline(LL(pts), { ...o, color: '#0f1115', weight: 6, opacity: 0.8, interactive: false }).addTo(T); L.polyline(LL(pts), { ...o, color: '#fff', weight: 2.5, interactive: false }).addTo(T);
+    if (around) L.polygon(LL(Array.from({ length: 72 }, (_, k) => [pts[0][0] + Math.cos(k * Math.PI / 36) * around, pts[0][1] + Math.sin(k * Math.PI / 36) * around])), { ...o, color: '#fff', weight: 1.2, dashArray: '3 5', fill: false, interactive: false }).addTo(T);      // where airspace near the release is looked for
     const middle = (Math.min(...pts.map(q => q[0])) + Math.max(...pts.map(q => q[0]))) / 2;      // names point outwards
     fpl.points.forEach((q, i) => {
       const side = i === 1 ? 'bottom' : q.x > middle ? 'left' : 'right';

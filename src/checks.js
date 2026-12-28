@@ -80,19 +80,30 @@
     if (!r) { add('note', 'Winch launch: release not checked', 'The release height of a winch launch is not in the task file.'); return out; }
     const at = [r.x, r.y];
     if (air && terrain) {
-      const hit = air.filter(a => TC.covers(a, r.x, r.y) && r.altitude >= TC.floorAt(a, r.ground) && r.altitude < TC.topAt(a, r.ground));
-      for (const a of hit) add('error', 'Release is inside airspace', `${a.name || a.cls} (${a.cls}) from ${TC.levelText(a.low)} to ${TC.levelText(a.high)}. The release is at ${num(r.altitude)} m.`, { at });
-      if (!hit.length) add('ok', 'Release is clear of airspace', `Released at ${num(r.altitude)} m: ${num(r.above)} m above ground of ${num(r.ground)} m.`, { at });
+      const far = TC.setting(t, 'Check.ReleaseDistance') * 1000, high = TC.setting(t, 'Check.ReleaseHeight'), inside = [], near = [];
+      for (const a of air) {
+        const d = TC.covers(a, r.x, r.y) ? 0 : TC.nearest(a.points, r.x, r.y), away = d ? d.d : 0; if (away > far) continue;
+        const g = d ? terrain.ground(d.x, d.y) : r.ground, low = TC.floorAt(a, g), top = TC.topAt(a, g); if (top <= g) continue;
+        if (!d && r.altitude >= low && r.altitude < top) inside.push({ a, away }); else if (low <= r.altitude + high && top >= r.altitude - high) near.push({ a, away });
+      }
+      const line = ({ a, away }) => `${a.name || a.cls} (${a.cls}), ${TC.levelText(a.low)} to ${TC.levelText(a.high)}${away ? `, ${km(away)} km away` : ', above or below the release'}`;
+      const off = list => { const can = list.filter(q => !q.a.penalty), one = (l, label) => ({ label, title: 'Disables it in this task, everywhere on the map', change: f => f.disable(l.map(q => q.a.index)) }); return [...can.map(q => one([q], `Disable ${q.a.name || q.a.cls}`)), ...(can.length > 1 ? [one(can, `Disable all ${can.length}`)] : [])]; };
+      const how = list => (list.some(q => q.a.penalty) ? ' A penalty zone can only be changed in Condor.' : '') + (list.some(q => !q.a.penalty) ? ' Disabling airspace counts for the whole task.' : '');
+      near.sort((p, q) => p.away - q.away);
+      if (inside.length) add('error', 'Release is inside airspace', `The release is at ${num(r.altitude)} m.${how(inside)}`, { at, list: inside.map(q => line(q).replace(', above or below the release', '')), fixes: off(inside) });
+      if (near.length) add('warn', 'Airspace close to the release', `Within ${km(far)} km, at or near the release height of ${num(r.altitude)} m.${how(near)}`, { at, list: near.map(line), fixes: off(near) });
+      if (!inside.length && !near.length) add('ok', 'Release is clear of airspace', `Released at ${num(r.altitude)} m: ${num(r.above)} m above ground of ${num(r.ground)} m. No airspace near that height within ${km(far)} km.`, { at });
     }
     if (!r.weather) { add('note', 'Cloud base not checked', 'No weather was found in this task.'); return out; }
-    const w = r.weather, lower = base => { const v = Math.floor((base - margin) / 50) * 50; return v >= 300 && v < r.above ? { edits: [{ key: 'StartHeight', section: fpl.find('StartHeight')[0].section, value: String(v) }], fixLabel: `Lower release to ${num(v)} m`, own: true } : {}; };
+    const w = r.weather, lower = base => { const v = Math.floor((base - margin) / 50) * 50; return v >= 300 && v < r.above ? [{ label: `Lower release to ${num(v)} m`, edits: [{ key: 'StartHeight', section: fpl.find('StartHeight')[0].section, value: String(v) }] }] : []; };
+    const lift = () => { const z = TC.releaseZone(fpl.weather, r.x, r.y, r.above + margin); return z ? [{ label: `Add weather zone with cloud base ${num(TC.cloudOf(z).base)} m`, title: `8 by 8 km around the release, ${z.temp} °C, dew point ${z.dew} °C`, change: f => f.addZone(z) }] : []; };
     const where = w.parts.length > 1 ? `average of the zones ${w.name}` : w.name === 'Base' ? 'base weather' : `weather zone ${w.name}`;
     if (w.blue) add('ok', 'Blue thermals at the release', `The inversion (${num(w.inversion)} m) is below cloud base (${num(w.base)} m), so there are no clouds (${where}).`, { at });
     else if (r.above > w.base - margin) {
-      const fix = lower(w.base), tail = fix.edits ? '' : ' The release cannot be lowered enough, so the weather needs a change.';
-      add(r.above >= w.base ? 'error' : 'warn', r.above >= w.base ? 'Release is potentially in cloud' : 'Release is close to cloud base', `Release ${num(r.above)} m above ground, cloud base about ${num(w.base)} m (${where}). At least ${num(margin)} m below cloud is wanted.${tail}`, { at, ...fix });
+      const fixes = [...lower(w.base), ...lift()], tail = fixes.length ? '' : ' The release cannot be lowered enough, so the weather needs a change.';
+      add(r.above >= w.base ? 'error' : 'warn', r.above >= w.base ? 'Release is potentially in cloud' : 'Release is close to cloud base', `Release ${num(r.above)} m above ground, cloud base about ${num(w.base)} m (${where}). At least ${num(margin)} m below cloud is wanted.${tail}`, { at, fixes });
     } else add('ok', 'Release is below cloud', `Release ${num(r.above)} m above ground, cloud base about ${num(w.base)} m (${where}).`, { at });
-    if (w.parts.length > 1) { const low = w.parts.filter(p => !p.blue && r.above > p.base - margin).sort((a, b) => a.base - b.base)[0]; if (low && (w.blue || r.above <= w.base - margin)) add('note', 'One of the overlapping zones has lower clouds', `On its own, ${low.name} has a cloud base of about ${num(low.base)} m. The average is fine, but some clouds may be lower.`, { at, ...lower(low.base) }); }
+    if (w.parts.length > 1) { const low = w.parts.filter(p => !p.blue && r.above > p.base - margin).sort((a, b) => a.base - b.base)[0]; if (low && (w.blue || r.above <= w.base - margin)) add('note', 'One of the overlapping zones has lower clouds', `On its own, ${low.name} has a cloud base of about ${num(low.base)} m. The average is fine, but some clouds may be lower.`, { at, fixes: lower(low.base) }); }
     if (fpl.num('RandomizeWeatherOnEachFlight', undefined, 0) === 1) add('note', 'The weather changes on each flight', 'Condor will vary the weather, so the cloud base can differ from the one worked out here.');
     return out;
   };
