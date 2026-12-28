@@ -27,10 +27,10 @@
       }
       this.read();
     }
-    // Adds a weather zone as number 1. The others move up; everything not mentioned is copied from the zone it is based on.
+    // Adds a weather zone as number 1. The others move up; everything not mentioned, such as wind, is copied from the zone it is based on.
     addZone(z) {
       const name = k => 'WeatherZone' + k, own = k => this.lines.filter(l => l.section === name(k)), copy = own(z.source).filter(l => l.key && !/^Polygon/.test(l.key)), eol = copy[0].eol;
-      const put = { Name: z.name, PointCount: z.points.length, MoveDir: z.moveDir, MoveSpeed: z.moveSpeed, BorderWidth: z.border, ThermalsTemp: z.temp, ThermalsDew: z.dew, ThermalsInversionheight: z.inversion, ThermalsOverdevelopment: 0 }, out = [`[${name(1)}]`];
+      const put = { Name: z.name, PointCount: z.points.length, MoveDir: z.moveDir, MoveSpeed: z.moveSpeed, BorderWidth: z.border, ThermalsTemp: z.temp, ThermalsDew: z.dew, ThermalsInversionheight: z.inversion, ThermalsOverdevelopment: 0, ...z.set }, out = [`[${name(1)}]`];
       for (const l of copy) { out.push(l.key in put ? `${l.key}=${put[l.key]}` : l.text); if (l.key === 'PointCount') z.points.forEach(([x, y], i) => out.push(`Polygon${i}X=${+x.toFixed(3)}`, `Polygon${i}Y=${+y.toFixed(3)}`)); }
       out.push(''); const base = own(0), at = this.lines.indexOf(base[base.length - 1]) + 1, count = this.num('WZCount', undefined, 1);
       for (const l of this.lines) { const m = /^\s*\[WeatherZone(\d+)\]\s*$/.exec(l.text); if (m && +m[1] > 0) l.text = `[${name(+m[1] + 1)}]`; }

@@ -1,6 +1,6 @@
 // The controls: opening, checking, fixing, templates and folders
 (function () {
-  TC.VERSION = '0.3';
+  TC.VERSION = '0.4';
   const $ = id => document.getElementById(id), F = TC.files;
   const h = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) if (k === 'class') e.className = props[k]; else if (k.startsWith('on')) e.addEventListener(k.slice(2), props[k]); else e[k] = props[k]; e.append(...kids.flat().filter(c => c !== null && c !== undefined && c !== false)); return e; };
   const mem = { get: k => { try { return localStorage.getItem('tc-' + k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem('tc-' + k, v); } catch (e) { } } };
@@ -50,11 +50,13 @@
       out.push(...TC.checkRelease(fpl, t, null, null));
       out.push({ level: 'warn', group: 'Airspace', title: 'Airspace not checked', text: land.why || `Choose your Condor folder to check airspace and to see the map of ${fpl.landscape}.`, act: () => page('folders'), actLabel: 'Folders' });
     }
+    const start = out.findIndex(f => f.group === 'Airspace'); out.splice(start < 0 ? out.length : start, 0, ...TC.checkAirstart(fpl, t, terrain));
     out.push(...TC.checkRain(fpl, t));
     if (fpl.penaltyBad) out.push({ level: 'warn', group: 'Airspace', title: 'Penalty zones could not be read', text: `${fpl.penaltyBad} penalty zones of this task are not checked or shown.` });
     app.findings = out; app.grid = grid; app.along = along; showFindings();
     document.body.classList.toggle('crossed', !!along);
     if (terrain) { TC.map.task(fpl, terrain.projection, fpl.startType === 1 ? 0 : TC.setting(t, 'Check.ReleaseDistance') * 1000); TC.map.airspace(+$('below').value ? air : [], +$('below').value); TC.map.room(grid, least); TC.map.weather(fpl.weather); if (fresh) { TC.map.size(); TC.map.fit(fpl); TC.map.placeNames(); } }
+    TC.map.under(terrain ? { air, terrain } : null);
     TC.section.set(along ? { along, fpl, least, release: TC.release(fpl, terrain) } : null);
   }
   const SIGN = { error: '×', warn: '!', note: 'i', ok: '✓' }, ORDER = { error: 0, warn: 1, note: 2, ok: 3 };
@@ -82,7 +84,9 @@
     }
     const fpl = new TC.Fpl(app.bytes); fpl.set(list.flatMap(f => f.edits || [])); for (const f of list) if (f.change) f.change(fpl); const bytes = fpl.bytes();
     if (app.handle) await F.write(app.handle, bytes); else F.download(app.name, bytes);
-    app.fpl = fpl; app.bytes = bytes; await check(); say(app.handle ? `Saved in ${app.name}.` : `${app.name} was downloaded. Put it in place of the old file.`);
+    const bad = () => app.findings.filter(f => f.level === 'error' || f.level === 'warn').map(f => f.title), before = new Set(bad());
+    app.fpl = fpl; app.bytes = bytes; await check(); const fresh = bad().filter(x => !before.has(x));
+    say((app.handle ? `Saved in ${app.name}.` : `${app.name} was downloaded. Put it in place of the old file.`) + (fresh.length ? ` This brought up something new: ${fresh.join(', ')}.` : ''), fresh.length);
   }
 
   // --- choosing a task
@@ -124,9 +128,11 @@
     fill($('pick'), 'No template'); fill($('pick2'), 'Choose a template'); const want = names.includes(app.templateName) ? app.templateName : names.includes(last) ? last : '';
     if (want) await useTemplate(want, true); else { app.template = null; app.templateName = ''; if (!changed) edit = null; } $('pick').value = $('pick2').value = app.templateName; if (!$('template').hidden) drawEditor();
   }
+  // The page's own checks always stand in the editor, with their usual values when the file does not mention them
+  const withChecks = t => ({ ...t, rules: [...Object.entries(TC.DEFAULTS).filter(([k]) => !t.rules.some(r => r.key === k)).map(([key, v]) => ({ key, op: '=', value: String(v) })), ...t.rules] });
   async function useTemplate(name, quiet) {
     const text = name ? await F.readTemplate(name) : undefined; app.template = text === undefined ? null : TC.parseTemplate(text); app.templateName = app.template ? name : ''; if (!quiet || name) mem.set('template', app.templateName);
-    if (!changed) { edit = app.template ? { name, ...TC.parseTemplate(text) } : null; } $('pick').value = $('pick2').value = app.templateName;
+    if (!changed) { edit = app.template ? { name, ...withChecks(TC.parseTemplate(text)) } : null; } $('pick').value = $('pick2').value = app.templateName;
   }
   const mayLeave = () => !changed || confirm('Leave the changes to this template unsaved?');
   const pick = el => attempt(async () => { if (!mayLeave()) { $('pick').value = $('pick2').value = app.templateName; return; } changed = false; await useTemplate(el.value); if (!$('template').hidden) drawEditor(); await check(); });
@@ -135,7 +141,7 @@
   function drawEditor() {
     $('where').textContent = F.dir('templates') ? `Folder: ${F.dirs.templates.handle.name}` : 'Kept in this browser. Choose a templates folder on the Folders page to keep them as files.'; $('dirty').textContent = changed ? 'Not saved yet.' : '';
     $('newFrom').disabled = !app.fpl; for (const id of ['saveT', 'exportT', 'add', 'addKey', 'tName']) $(id).disabled = !edit; $('tName').value = edit ? edit.name : ''; if (!edit) return $('rules').replaceChildren(h('p', { class: 'hint' }, 'Choose a template above, or make a new one.'));
-    const have = new Set(edit.rules.map(r => r.key)), offer = new Set(Object.keys(TC.DEFAULTS)); const like = TC.templateFrom(app.fpl || SAMPLE); for (const r of like.rules) offer.add(r.key); for (const l of (app.fpl || SAMPLE).lines) if (l.key && ['Plane', 'GameOptions'].includes(l.section)) offer.add(l.key);
+    const have = new Set(edit.rules.map(r => r.key)), offer = new Set(); const like = TC.templateFrom(app.fpl || SAMPLE); for (const r of like.rules) offer.add(r.key); for (const l of (app.fpl || SAMPLE).lines) if (l.key && ['Plane', 'GameOptions'].includes(l.section)) offer.add(l.key);
     const groups = {}; for (const k of offer) if (!have.has(k)) { const d = TC.describe(k); (groups[d.group] = groups[d.group] || []).push([k, d.label]); }
     $('addKey').replaceChildren(...TC.GROUPS.filter(g => groups[g]).map(g => { const o = h('optgroup', { label: g }); o.append(...groups[g].map(([k, l]) => h('option', { value: k }, l === k ? k : `${l} (${k})`))); return o; }));
     const by = {}; for (const r of edit.rules) { const g = TC.describe(r.key).group; (by[g] = by[g] || []).push(r); }
@@ -146,11 +152,11 @@
     if (d.list && d.list[+r.value] !== undefined) field = h('select', { ariaLabel: label, onchange: e => { r.value = e.target.value; touch(); } }, Object.entries(d.list).map(([v, t]) => h('option', { value: v, selected: +v === +r.value }, t)));
     else field = h('input', { ariaLabel: label, type: d.kind === 'date' ? 'date' : d.kind === 'clock' ? 'time' : 'text', inputMode: TC.numeric(d) ? 'decimal' : 'text', value: TC.toField(d, r.value), onchange: e => { const v = TC.fromField(d, e.target.value.replace(',', TC.numeric(d) ? '.' : ',')); if (v === null || (TC.numeric(d) && isNaN(+v)) || /[=<>]/.test(v)) { say('That value cannot be used here.'); e.target.value = TC.toField(d, r.value); return; } r.value = v; touch(); } });
     const op = own || d.list || !(TC.numeric(d) || !isNaN(+r.value)) ? h('span', { class: 'hint' }, own ? '' : 'exactly') : h('select', { ariaLabel: 'Compare ' + label, onchange: e => { r.op = e.target.value; touch(); } }, [['=', 'exactly'], ['<', 'at most'], ['>', 'at least']].map(([v, t]) => h('option', { value: v, selected: v === r.op }, t)));
-    return h('tr', {}, h('td', {}, d.label, h('code', {}, r.key)), h('td', {}, op), h('td', {}, field, d.unit && d.kind !== 'date' && h('span', { class: 'hint' }, ' ' + d.unit), d.named && h('span', { class: 'hint' }, ' ' + Object.entries(d.named).map(([v, t]) => `(${v} = ${t})`).join(' '))), h('td', {}, h('button', { ariaLabel: 'Remove ' + label, onclick: () => { edit.rules.splice(edit.rules.indexOf(r), 1); touch(); drawEditor(); } }, 'Remove')));
+    return h('tr', {}, h('td', {}, d.label, h('code', {}, r.key)), h('td', {}, op), h('td', {}, field, d.unit && d.kind !== 'date' && h('span', { class: 'hint' }, ' ' + d.unit), d.named && h('span', { class: 'hint' }, ' ' + Object.entries(d.named).map(([v, t]) => `(${v} = ${t})`).join(' '))), h('td', {}, !own && h('button', { ariaLabel: 'Remove ' + label, onclick: () => { edit.rules.splice(edit.rules.indexOf(r), 1); touch(); drawEditor(); } }, 'Remove')));
   }
   // A few settings to offer when no task is open
   const SAMPLE = (() => { const keys = ['StartType=2', 'StartHeight=1000', 'StartTime=12', 'TaskDate=46194', 'StartTimeWindow=0', 'RaceStartDelay=0.0833333358168602', 'AAT=0', 'AATTime=3', 'IconsVisibleRange=6', 'ThermalHelpersRange=3', 'TurnpointHelpersRange=6', 'AllowBugwipers=1', 'AllowPDA=1', 'AllowRealtimeScoring=1', 'AllowExternalView=0', 'AllowPadlockView=1', 'AllowSmoke=0', 'AllowPlaneRecovery=1', 'AllowHeightRecovery=1', 'AllowMidairCollisionRecovery=1', 'AllowInstructorActions=0', 'PenaltyCloudFlying=60', 'PenaltyPlaneRecovery=0', 'PenaltyHeightRecovery=100', 'PenaltyWrongWindowEnterance=0', 'PenaltyWindowCollision=100', 'PenaltyAirspaceEnterance=100', 'PenaltyPenaltyZoneEnterance=100', 'PenaltyThermalHelpers=120', 'MaxStartGroundSpeed=170', 'PenaltyStartSpeed=1', 'PenaltyHighStart=11', 'PenaltyLowFinish=1', 'MaxWingLoading=0'], tp = [0, 1, 2, 3].flatMap(i => [`TPPosX${i}=${i * 9000}`, `TPPosY${i}=${i % 2 * 9000}`, `TPSectorType${i}=0`, `TPSectorDirection${i}=0`, `TPRadius${i}=${i === 1 ? 2500 : 1000}`, `TPAngle${i}=${i === 2 ? 90 : 180}`, `TPWidth${i}=0`, `TPHeight${i}=${i === 1 ? 2000 : 10000}`, `TPAzimuth${i}=0`]); return new TC.Fpl(new TextEncoder().encode(['[Task]', 'Landscape=None', 'Count=4', ...tp, '[Weather]', 'RandomizeWeatherOnEachFlight=0', '[GameOptions]', ...keys].join('\r\n'))); })();
-  const start = (t, name) => { if (!mayLeave()) return; edit = { name, ...t }; changed = false; touch(); drawEditor(); $('tName').focus(); $('tName').select(); };
+  const start = (t, name) => { if (!mayLeave()) return; edit = { name, ...withChecks(t) }; changed = false; touch(); drawEditor(); $('tName').focus(); $('tName').select(); };
   $('newFrom').onclick = () => start(TC.templateFrom(app.fpl), app.name.replace(/\.fpl$/i, '')); $('newEmpty').onclick = () => start({ rules: Object.entries(TC.DEFAULTS).map(([key, v]) => ({ key, op: '=', value: String(v) })), notes: [] }, 'New template');
   $('importT').onclick = () => $('fileT').click(); $('fileT').onchange = attempt(async () => { const f = $('fileT').files[0]; $('fileT').value = ''; if (!f) return; const t = TC.parseTemplate(TC.text(new Uint8Array(await f.arrayBuffer()))); if (!t.rules.length) throw new Error('No settings were found in this file.'); start(t, f.name.replace(/\.txt$/i, '')); });
   $('tName').oninput = () => { edit.name = $('tName').value; touch(); };

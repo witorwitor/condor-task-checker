@@ -7,7 +7,8 @@
   const M = TC.map = {}; let map, tiles, layers = {}, hover, project;
   M.start = function (el) {
     map = L.map(el, { preferCanvas: true, zoomControl: true, attributionControl: true, zoomSnap: 0.5 }).setView([46, 9], 6); map.attributionControl.setPrefix('');
-    for (const k of ['room', 'air', 'weather', 'task']) layers[k] = L.layerGroup().addTo(map); M.map = map; map.on('zoomend', () => M.placeNames());
+    for (const k of ['room', 'air', 'weather', 'task']) layers[k] = L.layerGroup().addTo(map); M.map = map; el.append($under);
+    map.on('mousemove', e => { if (!waiting) requestAnimationFrame(showUnder); waiting = e.latlng; }); map.on('mouseout', () => { waiting = null; $under.hidden = true; }); map.on('zoomend', () => M.placeNames());
     for (const [k, z] of [['zones', 430], ['tasks', 450]]) { const p = map.createPane(k); p.style.zIndex = z; p.style.pointerEvents = 'none'; }      // clicks go through to the airspace below
     M.renderer = L.canvas({ pane: 'tasks' }); M.zoneRenderer = L.canvas({ pane: 'zones' });
   };
@@ -81,5 +82,17 @@
   M.fit = fpl => { const b = TC.reach(fpl, 4000); map.fitBounds(LL([[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]]), { padding: [20, 20] }); };
   M.go = (x, y, zoom) => { const p = TC.toLatLon(project, x, y); map.setView(p, zoom ? Math.max(map.getZoom(), 10.5) : map.getZoom()); M.point(x, y); };
   M.point = function (x, y) { if (x === null) { if (hover) hover.remove(); hover = null; return; } const p = TC.toLatLon(project, x, y); if (!hover) hover = L.circleMarker(p, { renderer: M.renderer, radius: 8, color: '#338ced', weight: 3, fillOpacity: 0.2, interactive: false }).addTo(map); else hover.setLatLng(p); };
+  // The airspaces at the mouse, the highest on top, as in the cross section
+  let below = null, waiting = null;
+  M.under = d => { below = d; $under.hidden = true; };
+  const $under = document.createElement('div'); $under.id = 'under'; $under.hidden = true;
+  function showUnder() {
+    const e = waiting; waiting = null; if (!e || !below) { $under.hidden = true; return; }
+    const [x, y] = TC.fromLatLon(project, e.lat, e.lng), t = below.terrain; if (x < 0 || y < 0 || x > t.width || y > t.height) { $under.hidden = true; return; }
+    const b = t.box, known = x >= b[0] && y >= b[1] && x <= b[2] && y <= b[3], ground = known ? t.ground(x, y) : 0, list = below.air.filter(a => TC.covers(a, x, y) && TC.topAt(a, ground) > ground).sort((p, q) => TC.floorAt(q, ground) - TC.floorAt(p, ground) || TC.topAt(q, ground) - TC.topAt(p, ground));
+    const line = (cls, name, range) => { const d = document.createElement('div'), n = document.createElement('b'), r = document.createElement('span'); d.className = cls; n.textContent = name; r.textContent = range; d.append(n, r); return d; }, over = list.length - 14;
+    $under.replaceChildren(...(over > 0 ? [line('more', `${over} more above`, '')] : []), ...list.slice(Math.max(0, over)).map(a => line('air ' + TC.airKind(a), `${a.name || 'No name'} (${a.cls})`, `${TC.levelText(a.low)} to ${TC.levelText(a.high)}`)), ...(list.length ? [] : [line('more', 'No active airspace', '')]), ...(known ? [line('ground', 'Ground', Math.round(ground) + ' m')] : []));
+    $under.hidden = false;
+  }
   M.size = () => map.invalidateSize();
 })();

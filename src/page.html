@@ -57,10 +57,11 @@
   <li><b>Turnpoints:</b> a sector passes when it can be reached and left through areas with enough room between ground and the lowest active airspace. Part of it may be covered.</li>
   <li><b>Legs:</b> a warning when the straight line crosses an area with too little room, an error when there is no way around it.</li>
   <li><b>Rain:</b> a warning when a weather zone with overdevelopment touches a turnpoint sector at any time while the task is flown. Moving zones are followed, and the border of a zone counts.</li>
-  <li><b>Release:</b> inside or close to active airspace, and above or below cloud base. You can disable the airspace, lower the release, or add a weather zone with higher clouds.</li></ul>
+  <li><b>Release:</b> inside or close to active airspace, too close to the clouds, or too low above the ground. You can disable the airspace, raise or lower the release, or add a weather zone of 5 by 5 km with higher clouds and moderate, steady thermals.</li>
+  <li><b>Airstart:</b> the release lies behind the start line, at a good distance from the start, and its weather zone stays off the start sector.</li></ul>
   <p>Airspace that is disabled in the task is left out everywhere. Penalty zones count as airspace.</p>
   <h3>Good to know</h3>
-  <ul><li>Cloud base is worked out as 125 m for each degree between temperature and dew point. That agrees with what Condor shows, but it is not taken from Condor itself.</li>
+  <ul><li>Cloud base is worked out as 125 m for each degree between temperature and dew point, counted from sea level. The release height counts from the ground, so the height of the terrain is added to it before the two are compared.</li>
   <li>Purple areas on the map are weather zones, where they are at the start of the task. An arrow shows where a zone moves to, and how fast. OD is overdevelopment. The dashed line is the outer edge of a zone's border.</li>
   <li>Where weather zones overlap, their weather is averaged. The border of a zone changes evenly into the weather around it.</li>
   <li>Ways around airspace are looked for up to 40 km around the task.</li>
