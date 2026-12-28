@@ -66,6 +66,8 @@
     const of = z => [Math.sin(z.windDir * Math.PI / 180) * z.windSpeed, Math.cos(z.windDir * Math.PI / 180) * z.windSpeed], near = w.zones.map(zone => ({ zone, weight: TC.zoneWeight(zone, x, y) })).filter(n => n.weight > 0), sum = near.reduce((s, n) => s + n.weight, 0), most = Math.max(0, ...near.map(n => n.weight)), base = w.base.windSpeed === undefined ? [0, 0] : of(w.base);
     const [e, n] = base.map((b, k) => sum ? b + (near.reduce((s, q) => s + q.weight * of(q.zone)[k], 0) / sum - b) * most : b); return { from: (Math.atan2(e, n) * 180 / Math.PI + 360) % 360, speed: Math.hypot(e, n), name: near.map(q => q.zone.name).concat(most < 1 ? ['Base'] : []).join(' + ') };
   };
+  // The weather with its zones where they are so many seconds after the start time
+  TC.weatherLater = (w, seconds) => ({ ...w, zones: w.zones.map(z => { const [mx, my] = TC.zoneMoved(z, seconds); return mx || my ? { ...z, points: z.points.map(p => [p[0] + mx, p[1] + my]) } : z; }) });
   TC.weatherAt = function (w, x, y) {
     const near = w.zones.map(zone => ({ zone, weight: TC.zoneWeight(zone, x, y) })).filter(n => n.weight > 0), sum = near.reduce((s, n) => s + n.weight, 0), most = Math.max(0, ...near.map(n => n.weight));
     const mix = k => sum ? w.base[k] + (near.reduce((s, n) => s + n.weight * n.zone[k], 0) / sum - w.base[k]) * most : w.base[k];

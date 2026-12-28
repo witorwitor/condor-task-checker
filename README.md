@@ -1,20 +1,65 @@
 # Condor task checker
 
-Browser-based checker for Condor 3 soaring tasks. It compares a flight plan with your template, checks airspace, terrain, weather and the start, and helps you fix problems before you fly.
+Checks a Condor 3 soaring task before you fly it. Open a flight plan (.fpl) in your browser, compare it with a template, see it on a map with airspace, terrain and weather, and fix what is wrong with a click.
+
+![The checker with an example task: map with airspace and weather zones, a cross section along the task, and the list of checks](docs/task-check.jpg)
+
+*An example task with made-up airspace. Map: © OpenStreetMap contributors, SRTM, © OpenTopoMap (CC-BY-SA). Terrain in the cross section: Terrain Tiles on AWS.*
 
 **Created with the help of Claude AI.** The idea, the rules and the testing in Condor come from a Condor pilot. The code was written by Claude, an AI made by Anthropic.
 
-This is work in progress and has not been released yet. Keep a copy of your task files. It is a helper for a flight simulator: never use it for real flying.
+> This is work in progress and has not been released yet. Keep a copy of your task files. It is a helper for a flight simulator: never use it for real flying.
 
-## Use it
+## What it checks
 
-Download `Task checker v0.5.html` and open it in Chrome or Edge. Choose your Condor folder, your flight plans and your templates on the Folders page, then open a task. Your files stay on your computer, and the Condor folder is only read.
+- **Settings:** every setting in your template against the task, such as sector sizes, penalties and what is allowed. The task date can be an exact date or a season.
+- **Airspace:** whether there is enough room between the ground and the airspace above, in every sector and along every leg. A leg through a tight area is a warning. It is an error when there is no way around.
+- **Start and finish:** whether the maximum start altitude and the minimum finish altitude are high enough above the ground, and whether the minimum finish altitude is below the cloud base, or below the inversion with blue thermals.
+- **Release:** whether it is in or near airspace, too close to the clouds or too low. For an airstart also whether it is behind the start line, at a good distance and high enough above the start altitude.
+- **Aerotow:** whether terrain blocks the tow plane's way to the start. This uses an estimated climb.
+- **Rain:** whether a weather zone with overdevelopment reaches a turnpoint while the task is flown. Moving zones are followed.
 
-To let Chrome remember access to the folders, keep `Start task checker.bat` next to the page and start it from there. It needs Python and opens the page from an address on your own computer. The OpenStreetMap background works only when the page is opened from a web address.
+Airspace that is disabled in the task is left out. The checker reads the airspace and terrain of the landscape you have installed.
 
-The page is in English and Polish: the switch is at the top right. The CWC2027 template is built in as an example, so you can see what a template looks like before you make your own.
+## What you see
 
-The About page in the checker explains every check.
+- **Map:** the task, the airspace and the weather zones with their cloud base, direction and speed. Yellow marks places with too little room under airspace, red marks airspace down to the ground on a leg. Point at the map to list the airspace there.
+- **Cross section:** terrain and airspace along the whole task, with the room that is needed.
+- **List of checks:** what is wrong, why, and what you can do about it. A warning you accept can be acknowledged with the eye button.
+
+## What it can fix
+
+- Set wrong settings to the template's values, one by one or all together.
+- Raise or lower the release, or drag it to another place on the map (airstart).
+- Add a weather zone with higher clouds at the release, or remove a weather zone.
+- Disable airspace near the release.
+- Convert an aerotow to an airstart.
+- Change the maximum start altitude and the minimum finish altitude.
+
+Nothing is written to your task file until you press **Approve task** or save the changes, and every change can be undone before that. Approve task also adds a note to the task's description in Condor, with the template and the date.
+
+## Templates
+
+A template holds the settings your tasks should have. The CWC2027 template is built in as an example. You can change it, make your own from a task you have open, and keep them all in one folder.
+
+![The Templates page with the CWC2027 example](docs/templates.png)
+
+## How to use it
+
+1. Download `Task checker v0.5.html` and open it in Chrome or Edge on a computer.
+2. On the **Folders** page, choose your Condor folder, your flight plans and your templates.
+3. Open a task, choose a template and go through the list.
+
+The page is in English and Polish: the switch is at the top right. Your files stay on your computer. Only the map pictures come from the internet.
+
+> [!IMPORTANT]
+> **The task file in your flight plans folder is overwritten when you press Approve task, or save it without approval. No old copy is kept.**
+
+Templates are written to your templates folder when you save them. The folder where Condor is installed, with its landscapes, is only read.
+
+To let Chrome remember access to the folders, keep `Start task checker.bat` next to the page and start it from there. It needs Python and opens the page from an address on your own computer. The street map works only when the page is opened from a web address, such as this one.
+
+The About page in the checker explains every check in detail.
 
 ## Development
 
@@ -50,7 +95,7 @@ The About page in the checker explains every check.
 4. Translate the right-hand side of `settings`, the short explanations below Condor's settings.
 5. Run `python build.py`. The language appears in the switch. A text without a translation is shown in English; `node tests/lang.js` lists them.
 
-Condor's own terms and values (Airstart, cloud base, weather zone, maximum start altitude) stay in English in every language, as in the task file. The note that "Approve task" writes into a task is always in English.
+Condor's own terms and values (Airstart, weather zone, maximum start altitude) stay in English in every language, as in the task file. The note that "Approve task" writes into a task is always in English.
 
 ## Licence
 

@@ -203,12 +203,29 @@
       text: low ? T`${facts} Wanted: at least ${num(least)} m above the ground, so ${num(ground + least)} m or more.${up.why ? T` But ${up.why}.` : ''}` : facts, fixes: up.fixes, at: [s.x, s.y] }];
   };
 
+  const clockOf = (fpl, seconds) => { const m = Math.round(fpl.num('StartTime', undefined, 0) * 60 + seconds / 60) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+  // How high thermals go at the finish point: to the cloud base, or to the inversion where that is lower (blue thermals). The lowest while the zones move during the task: { limit, blue, name, at: seconds, still }
+  TC.finishCeiling = function (fpl, t) {
+    const w = fpl.weather, p = fpl.points[fpl.last]; if (!w) return null;
+    const time = TC.flownFor(fpl, t), fastest = Math.max(0, ...w.zones.map(z => z.moveSpeed)), steps = Math.min(2000, Math.ceil(fastest * time / 250)); let low = null, high = -Infinity;
+    for (let n = 0; n <= steps; n++) { const at = steps ? time * n / steps : 0, c = TC.weatherAt(TC.weatherLater(w, at), p.x, p.y), limit = Math.round(c.blue ? c.inversion : c.base); if (!low || limit < low.limit) low = { limit, blue: c.blue, name: c.name, at }; high = Math.max(high, limit); }
+    return { ...low, still: high === low.limit };
+  };
+  // Nobody can finish above the clouds, or above the inversion on a blue day
+  TC.checkFinishClouds = function (fpl, t) {
+    const p = fpl.points[fpl.last], c = TC.finishCeiling(fpl, t); if (!c || p.type === 1 || p.width <= 0) return [];
+    const over = Math.round(p.width) - c.limit, facts = c.blue ? T`Minimum finish altitude ${num(p.width)} m, inversion at the finish ${num(c.limit)} m (${c.name}).` : T`Minimum finish altitude ${num(p.width)} m, cloud base at the finish ${num(c.limit)} m (${c.name}).`;
+    return [{ level: over > 0 ? 'warn' : 'ok', group: 'Finish', same: 'finish clouds', at: [p.x, p.y], fixes: [],
+      title: c.blue ? over > 0 ? T`Minimum finish altitude is ${num(over)} m above the inversion, with blue thermals` : T('Minimum finish altitude is not above the inversion') : over > 0 ? T`Minimum finish altitude is ${num(over)} m above the cloud base` : T('Minimum finish altitude is not above the cloud base'),
+      text: facts + (c.still ? '' : T` That is the lowest during the task, at about ${clockOf(fpl, c.at)}, as the weather zones move.`) }];
+  };
+
   // Whether the minimum finish altitude is high enough above the ground at the finish. The button takes the next full 100 m above sea level, so never less than wanted.
   TC.checkFinish = function (fpl, t, terrain) {
     const p = fpl.points[fpl.last], least = TC.setting(t, 'Check.MinFinishHeight'), line = fpl.find('TPWidth' + fpl.last)[0]; if (!(least > 0) || p.type === 1 || !line) return [];
     const ground = Math.round(terrain ? terrain.ground(p.x, p.y) : p.z), above = Math.round(p.width) - ground, low = p.width <= 0 || above < least, rules = t.rules.filter(q => q.key === 'TPWidthF' || q.key === 'TPWidth' + fpl.last), need = Math.ceil((ground + least) / 100) * 100;
     const v = Math.max(need, ...rules.filter(q => q.op === '>').map(q => +q.value)), clash = rules.find(q => !TC.fits(q, v)), facts = p.width > 0 ? T`Minimum finish altitude ${num(p.width)} m, ground at the finish ${num(ground)} m.` : T`Ground at the finish ${num(ground)} m.`;
-    const why = !low ? '' : clash ? T`the template asks for ${{ '=': T('exactly'), '<': T('at most'), '>': T('at least') }[clash.op]} ${num(clash.value)} m` : v >= p.height ? T`the maximum finish altitude is ${num(p.height)} m` : '';
+    const top = TC.finishCeiling(fpl, t), why = !low ? '' : clash ? T`the template asks for ${{ '=': T('exactly'), '<': T('at most'), '>': T('at least') }[clash.op]} ${num(clash.value)} m` : v >= p.height ? T`the maximum finish altitude is ${num(p.height)} m` : top && v > top.limit ? top.blue ? T`the inversion at the finish is at ${num(top.limit)} m, with blue thermals` : T`the cloud base at the finish is ${num(top.limit)} m` : '';
     return [{ level: low ? 'warn' : 'ok', group: 'Finish', title: !low ? T`Finish is at least ${num(above)} m above the ground` : p.width <= 0 ? T('No minimum finish altitude') : above > 0 ? T`Finish is low, only ${num(above)} m above the ground` : T`Minimum finish altitude is ${above ? T`${num(-above)} m below` : T('at')} the ground`, same: 'low finish',
       text: low ? T`${facts} Wanted: at least ${num(least)} m above the ground, so ${num(ground + least)} m or more.` + (why ? T` It cannot be raised to ${num(v)} m here: ${why}.` : '') : facts, at: [p.x, p.y],
       fixes: low && !why ? [{ label: T`Raise finish altitude to ${num(v)} m`, title: T`Minimum finish altitude, ${num(v - ground)} m above the ground at the finish`, edits: [{ key: line.key || 'TPWidth' + fpl.last, section: line.section, value: String(v) }] }] : [] }];
@@ -255,8 +272,8 @@
   // Potential rain: a zone with overdevelopment that touches a sector, its border and its movement included
   TC.checkRain = function (fpl, t) {
     const w = fpl.weather, out = [], group = 'Weather'; if (!w) return out;
-    const limit = TC.setting(t, 'Check.MaxOverdevelopment'), time = TC.flownFor(fpl, t), start = fpl.num('StartTime', undefined, 0) * 60, wet = z => z.over > limit && !TC.cloudOf(z).blue;
-    const clock = s => { const m = Math.round(start + s / 60) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }, percent = z => +z.over.toFixed(1) + '%', zones = w.zones.filter(wet);
+    const limit = TC.setting(t, 'Check.MaxOverdevelopment'), time = TC.flownFor(fpl, t), wet = z => z.over > limit && !TC.cloudOf(z).blue;
+    const clock = s => clockOf(fpl, s), percent = z => +z.over.toFixed(1) + '%', zones = w.zones.filter(wet);
     for (let i = 1; i < fpl.count; i++) {
       const s = TC.sectorOf(fpl, i), spots = TC.spotsOf(s), found = [];
       for (const z of zones) {
