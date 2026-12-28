@@ -44,4 +44,15 @@
     return best;
   };
   TC.bounds = P => P.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [Infinity, Infinity, -Infinity, -Infinity]);
+  // The outer edge of a zone's border, as Condor's editor and CLK draw it: each side moved out, corners cut with one point in the middle
+  TC.zoneEdge = function (P, border) {
+    let area = 0; const n = P.length; P.forEach(([x, y], i) => { const q = P[(i + 1) % n]; area += x * q[1] - q[0] * y; });
+    const side = area > 0 ? 1 : -1, moved = P.map(([ax, ay], i) => { const [bx, by] = P[(i + 1) % n], l = Math.hypot(bx - ax, by - ay) || 1, sx = side * (by - ay) / l * border, sy = -side * (bx - ax) / l * border; return [[ax + sx, ay + sy], [bx + sx, by + sy]]; });
+    return moved.flatMap(([c, d], i) => {
+      const [a, b] = moved[(i + n - 1) % n], rx = b[0] - a[0], ry = b[1] - a[1], sx = d[0] - c[0], sy = d[1] - c[1], q = rx * sy - ry * sx;
+      if (Math.abs(q) > 1e-9) { const t = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / q, u = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / q; if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return [[a[0] + rx * t, a[1] + ry * t]]; }
+      const [x, y] = P[i], from = Math.atan2(b[1] - y, b[0] - x); let turn = Math.atan2(c[1] - y, c[0] - x) - from; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      return [b, [x + Math.cos(from + turn / 2) * border, y + Math.sin(from + turn / 2) * border], c];
+    });
+  };
 })();

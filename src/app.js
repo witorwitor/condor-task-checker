@@ -1,6 +1,6 @@
 // The controls: opening, checking, fixing, templates and folders
 (function () {
-  TC.VERSION = '0.1';
+  TC.VERSION = '0.2';
   const $ = id => document.getElementById(id), F = TC.files;
   const h = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) if (k === 'class') e.className = props[k]; else if (k.startsWith('on')) e.addEventListener(k.slice(2), props[k]); else e[k] = props[k]; e.append(...kids.flat().filter(c => c !== null && c !== undefined && c !== false)); return e; };
   const mem = { get: k => { try { return localStorage.getItem('tc-' + k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem('tc-' + k, v); } catch (e) { } } };
@@ -50,10 +50,11 @@
       out.push(...TC.checkRelease(fpl, t, null, null));
       out.push({ level: 'warn', group: 'Airspace', title: 'Airspace not checked', text: land.why || `Choose your Condor folder to check airspace and to see the map of ${fpl.landscape}.`, act: () => page('folders'), actLabel: 'Folders' });
     }
+    out.push(...TC.checkRain(fpl, t));
     if (fpl.penaltyBad) out.push({ level: 'warn', group: 'Airspace', title: 'Penalty zones could not be read', text: `${fpl.penaltyBad} penalty zones of this task are not checked or shown.` });
     app.findings = out; app.grid = grid; app.along = along; showFindings();
     document.body.classList.toggle('crossed', !!along);
-    if (terrain) { TC.map.task(fpl, terrain.projection); TC.map.airspace(+$('below').value ? air : [], +$('below').value); TC.map.room(grid, least); TC.map.weather(fpl.weather); if (fresh) { TC.map.size(); TC.map.fit(fpl); } }
+    if (terrain) { TC.map.task(fpl, terrain.projection); TC.map.airspace(+$('below').value ? air : [], +$('below').value); TC.map.room(grid, least); TC.map.weather(fpl.weather); if (fresh) { TC.map.size(); TC.map.fit(fpl); TC.map.placeNames(); } }
     TC.section.set(along ? { along, fpl, least, release: TC.release(fpl, terrain) } : null);
   }
   const SIGN = { error: '×', warn: '!', note: 'i', ok: '✓' }, ORDER = { error: 0, warn: 1, note: 2, ok: 3 };
@@ -169,7 +170,7 @@
   bg(local ? 'topo' : TC.BACKGROUNDS[mem.get('map')] ? mem.get('map') : 'topo');
   $('bright').value = mem.get('bright') || 65; const dim = () => { TC.map.brightness($('bright').value); mem.set('bright', $('bright').value); }; $('bright').oninput = dim; dim();
   $('below').value = mem.get('below') || '99999'; $('below').onchange = () => { mem.set('below', $('below').value); if (app.air && app.land.terrain) TC.map.airspace(+$('below').value ? app.air : [], +$('below').value); };
-  const toggle = (id, on) => { const set = v => { $(id).setAttribute('aria-pressed', v); TC.map.show(id, v); }; set(mem.get(id) ? mem.get(id) === 'yes' : on); $(id).onclick = () => { const v = $(id).getAttribute('aria-pressed') !== 'true'; mem.set(id, v ? 'yes' : 'no'); set(v); }; }; toggle('room', true); toggle('weather', false);
+  const toggle = (id, on) => { const set = v => { $(id).setAttribute('aria-pressed', v); TC.map.show(id, v); }; set(mem.get(id) ? mem.get(id) === 'yes' : on); $(id).onclick = () => { const v = $(id).getAttribute('aria-pressed') !== 'true'; mem.set(id, v ? 'yes' : 'no'); set(v); }; }; toggle('room', true);
   $('split').onpointerdown = e => { $('split').setPointerCapture(e.pointerId); $('split').onpointermove = m => { const r = $('left').getBoundingClientRect(); $('cross').style.flexBasis = Math.max(110, Math.min(r.height - 130, r.bottom - m.clientY)) + 'px'; TC.map.size(); }; $('split').onpointerup = () => { $('split').onpointermove = null; }; };
   (attempt(async () => { await F.start(); showAllow(); await listTemplates(); }))();
 })();

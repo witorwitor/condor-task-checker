@@ -131,6 +131,38 @@
     return out;
   };
 
+  // How long the task can be flown after its start time, in seconds
+  TC.flownFor = function (fpl, t) {
+    const P = fpl.points, km = P.slice(2).reduce((s, p, i) => s + Math.hypot(p.x - P[i + 1].x, p.y - P[i + 1].y), 0) / 1000, h = k => Math.max(0, fpl.num(k, undefined, 0));
+    return 3600 * Math.min(12, h('StartTimeWindow') + h('RaceStartDelay') + Math.max(km / Math.max(20, TC.setting(t, 'Check.SlowSpeed')), fpl.aat ? h('AATTime') : 0));
+  };
+  // Potential rain: a zone with overdevelopment that touches a sector, its border and its movement included
+  TC.checkRain = function (fpl, t) {
+    const w = fpl.weather, out = [], group = 'Weather'; if (!w) return out;
+    const limit = TC.setting(t, 'Check.MaxOverdevelopment'), time = TC.flownFor(fpl, t), start = fpl.num('StartTime', undefined, 0) * 60, wet = z => z.over > limit && !TC.cloudOf(z).blue;
+    const clock = s => { const m = Math.round(start + s / 60) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }, percent = z => +z.over.toFixed(1) + '%', zones = w.zones.filter(wet);
+    for (let i = 1; i < fpl.count; i++) {
+      const s = TC.sectorOf(fpl, i), spots = [[s.x, s.y]], found = [];
+      for (let r = 1; r <= 10; r++) for (let k = 0; k <= 32; k++) { const a = s.axis - s.half + 2 * s.half * k / 32; spots.push([s.x + Math.cos(a) * s.radius * r / 10, s.y + Math.sin(a) * s.radius * r / 10]); }
+      for (const z of zones) {
+        const b = TC.bounds(z.points), reach = z.border + s.radius, steps = Math.min(2000, Math.ceil(z.moveSpeed * time / 250)); let from = null, to = null;
+        for (let n = 0; n <= steps; n++) {
+          const at = steps ? time * n / steps : 0, [mx, my] = TC.zoneMoved(z, at), x = s.x - mx, y = s.y - my;
+          if (x < b[0] - reach || x > b[2] + reach || y < b[1] - reach || y > b[3] + reach) continue;
+          if (!spots.some(q => TC.zoneWeight(z, q[0] - mx, q[1] - my) > 0) && !z.points.some(q => TC.inSector(s, q[0] + mx, q[1] + my))) continue;
+          if (from === null) from = at; to = steps ? at : time;
+        }
+        if (from !== null) found.push(`Weather zone ${z.name}, overdevelopment ${percent(z)}, ` + (from === 0 && to >= time ? 'all the time' : from === 0 ? `until about ${clock(to)}` : to >= time ? `from about ${clock(from)}` : `from about ${clock(from)} to ${clock(to)}`));
+      }
+      if (wet(w.base) && spots.some(q => !w.zones.some(z => TC.zoneWeight(z, q[0], q[1]) >= 1))) found.push(`Base weather, overdevelopment ${percent(w.base)}`);
+      if (found.length) out.push({ level: 'warn', group, title: `Potential rain on ${TC.placeName(fpl, i)}`, text: found.join('. ') + '.', at: [s.x, s.y] });
+    }
+    const minutes = Math.round(time / 60), span = `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
+    if (!out.length) out.push({ level: 'ok', group, title: 'No turnpoints in rain', text: `No weather with overdevelopment above ${limit}% touches a sector from ${clock(0)} to ${clock(time)}.` });
+    else out.push({ level: 'note', group, title: `Rain checked from ${clock(0)} to ${clock(time)}`, text: `Moving zones are followed for ${span}: the start window and delay, and the time for ${fpl.aat ? 'the AAT' : `the task at ${TC.setting(t, 'Check.SlowSpeed')} km/h`}.` });
+    return out;
+  };
+
   TC.checkTemplate = function (fpl, t) {
     const { wrong, missing, checked } = TC.compare(t, fpl), out = [];
     for (const w of wrong) {

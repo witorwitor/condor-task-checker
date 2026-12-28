@@ -20,7 +20,6 @@
     <div class="group" id="background" role="group" aria-label="Map background"></div>
     <label title="Hides airspace that starts higher up. The checks always use all of it.">Airspace <select id="below"><option value="99999">all heights</option><option value="3500">starting below 3500 m</option><option value="2500">starting below 2500 m</option><option value="1500">starting below 1500 m</option><option value="0">hidden</option></select></label>
     <button id="room" aria-pressed="true" title="Shades every place with less room between ground and airspace than the template wants">Little room</button>
-    <button id="weather" aria-pressed="false">Weather zones</button>
     <label title="Map brightness">Brightness <input type="range" id="bright" min="25" max="100"></label>
   </header>
   <main id="views">
@@ -57,10 +56,12 @@
   <ul><li><b>Template:</b> every setting in the template against the task.</li>
   <li><b>Turnpoints:</b> a sector passes when it can be reached and left through areas with enough room between ground and the lowest active airspace. Part of it may be covered.</li>
   <li><b>Legs:</b> a warning when the straight line crosses an area with too little room, an error when there is no way around it.</li>
+  <li><b>Rain:</b> a warning when a weather zone with overdevelopment touches a turnpoint sector at any time while the task is flown. Moving zones are followed, and the border of a zone counts.</li>
   <li><b>Release:</b> inside active airspace or not, and above or below cloud base.</li></ul>
   <p>Airspace that is disabled in the task is left out everywhere. Penalty zones count as airspace.</p>
   <h3>Good to know</h3>
   <ul><li>Cloud base is worked out as 125 m for each degree between temperature and dew point. That agrees with what Condor shows, but it is not taken from Condor itself.</li>
+  <li>Purple areas on the map are weather zones, where they are at the start of the task. An arrow shows where a zone moves to, and how fast. OD is overdevelopment. The dashed line is the outer edge of a zone's border.</li>
   <li>Where weather zones overlap, their weather is averaged. The border of a zone changes evenly into the weather around it.</li>
   <li>Ways around airspace are looked for up to 40 km around the task.</li>
   <li>This is a helper for a flight simulator. Never use it for real flying.</li></ul>

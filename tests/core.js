@@ -33,5 +33,13 @@ const load = (...sets) => { const f = new TC.Fpl(bytes); f.set(sets.map(([key, v
   o = run(load(['ThermalsTemp', 23, R])); has(o, 'warn', /close to cloud/); console.log('ok  close to cloud base');
   const over = [0, 1, 2, 3].flatMap(k => [['Polygon' + k + 'X', f.get('Polygon' + k + 'X', R), 'WeatherZone1'], ['Polygon' + k + 'Y', f.get('Polygon' + k + 'Y', R), 'WeatherZone1']]); o = run(load(...over)); console.log(list(o.slice(0, 3))); assert(o.some(x => /average/.test(x.text) && /2 465 m|2 464 m/.test(x.text))); console.log('ok  overlapping zones are averaged');
   o = run(load(...over, ['ThermalsTemp', 20, 'WeatherZone1'])); has(o, 'note', /lower clouds/); console.log('ok  note for a lower overlapping zone');
+  // rain
+  const rain = (...sets) => { const o = TC.checkRain(load(...sets), T); for (const x of o) x.text = x.text.replace(/\u00a0/g, ' '); return o; }, dry = ['ThermalsOverdevelopment', 0, 'WeatherZone1'], W3 = 'WeatherZone3';
+  o = rain(dry); assert.equal(o.length, 1); has(o, 'ok', /No turnpoints in rain/); console.log('ok  dry\n' + list(o));
+  o = rain(); has(o, 'warn', /Potential rain on Finish/); console.log(list(o));
+  o = rain(dry, ['ThermalsOverdevelopment', 0.4, W3], ['MoveSpeed', 0, W3]); has(o, 'warn', /rain on TP 2/); assert(!o.some(x => /TP 1/.test(x.title)) && /40%, all the time/.test(o[0].text)); console.log('ok  zone that stands still');
+  o = rain(dry, ['ThermalsOverdevelopment', 0.4, W3], ['MoveSpeed', 10, W3], ['MoveDir', 180, W3]); has(o, 'warn', /rain on TP 1/); assert(/from about 12:/.test(o.find(x => /TP 1/.test(x.title)).text)); console.log('ok  zone that moves onto a turnpoint later\n' + list(o));
+  o = rain(dry, ['ThermalsOverdevelopment', 0.4, W3], ['ThermalsInversionheight', 500, W3]); has(o, 'ok', /No turnpoints in rain/); console.log('ok  no rain from blue thermals');
+  assert(TC.checkRain(load(), TC.parseTemplate('Check.MaxOverdevelopment=5')).every(x => x.level === 'ok')); o = rain(dry, ['ThermalsOverdevelopment', 0.3, 'WeatherZone0']); has(o, 'warn', /rain on Start/); assert(!o.some(x => /TP 9/.test(x.title))); console.log('ok  limit from the template, and base weather');
   const pz = new TC.Fpl(new TextEncoder().encode(Buffer.from(bytes).toString('latin1').replace('PZCount=0', ['PZCount=1', ...[[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([a, b], k) => [`PZPos${k}X0=${p[0].x + a * 1000}`, `PZPos${k}Y0=${p[0].y + b * 1000}`]), 'PZBase0=0', 'PZTop0=5000'].join('\r\n')))); o = run(pz); has(o, 'error', /Release is inside/); console.log('ok  penalty zones count');
 })().catch(e => { console.error(e); process.exit(1); });

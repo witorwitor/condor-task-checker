@@ -1,12 +1,13 @@
 // Templates: the text files of the first task checker. KEY=value (exactly), KEY<value (at most), KEY>value (at least).
 // TP...A = all turnpoints between start and finish, TP...F = finish, 1 = start, 0 = take-off. Lines with # are notes.
-// Two settings of this page live in the same file: Check.MinRoom and Check.CloudMargin.
+// The settings of this page's own checks live in the same file: Check.MinRoom and the others in TC.DEFAULTS.
 (function () {
-  TC.DEFAULTS = { 'Check.MinRoom': 1000, 'Check.CloudMargin': 200 };
+  TC.DEFAULTS = { 'Check.MinRoom': 1000, 'Check.CloudMargin': 200, 'Check.MaxOverdevelopment': 0, 'Check.SlowSpeed': 80 };
   const yes = { 0: 'No', 1: 'Yes' };
   const TP = { SectorType: ['Sector type', { list: { 0: 'Classic', 1: 'Window' } }], SectorDirection: ['Sector direction', {}], Radius: ['Radius', { unit: 'm' }], Angle: ['Sector angle', { unit: '°' }], Altitude: ['Window altitude', { unit: 'm' }], Width: ['Minimum altitude', { unit: 'm' }], Height: ['Maximum altitude', { unit: 'm' }], Azimuth: ['Direction', { unit: '°' }], PosX: ['Position X', { unit: 'm' }], PosY: ['Position Y', { unit: 'm' }], PosZ: ['Ground height', { unit: 'm' }], Airport: ['Airport', { list: yes }], Name: ['Name', {}] };
   const K = {
-    'Check.MinRoom': ['Least room between ground and airspace', { unit: 'm' }, 'Airspace and cloud'], 'Check.CloudMargin': ['Release at least this far below cloud base', { unit: 'm' }, 'Airspace and cloud'],
+    'Check.MinRoom': ['Least room between ground and airspace', { unit: 'm' }, 'Airspace and weather'], 'Check.CloudMargin': ['Release at least this far below cloud base', { unit: 'm' }, 'Airspace and weather'],
+    'Check.MaxOverdevelopment': ['Rain warning when overdevelopment is above', { unit: '%' }, 'Airspace and weather'], 'Check.SlowSpeed': ['Slowest speed around the task, for the rain check', { unit: 'km/h' }, 'Airspace and weather'],
     Landscape: ['Landscape', {}, 'Task'], TaskDate: ['Task date', { kind: 'date' }, 'Start and time'], StartTime: ['Start time', { kind: 'clock' }, 'Start and time'], StartTimeWindow: ['Start time window', { kind: 'minutes', unit: 'min' }, 'Start and time'], RaceStartDelay: ['Race start delay', { kind: 'minutes', unit: 'min' }, 'Start and time'], AATTime: ['AAT time', { kind: 'minutes', unit: 'min' }, 'Start and time'], AAT: ['Assigned area task (AAT)', { list: yes }, 'Start and time'],
     StartType: ['Start type', { list: { 0: 'Aerotow', 1: 'Winch', 2: 'Airstart' } }, 'Start and time'], StartHeight: ['Aerotow or airstart height', { unit: 'm' }, 'Start and time'], MaxStartGroundSpeed: ['Maximum start ground speed', { unit: 'km/h' }, 'Limits'], MaxWingLoading: ['Max wing loading', { unit: 'kg/m²', named: { 0: 'unlimited' } }, 'Limits'], BreakProb: ['Rope break probability', {}, 'Start and time'], RopeLength: ['Rope length', { unit: 'm' }, 'Start and time'], MaxTeams: ['Maximum teams', {}, 'Limits'], AcroFlight: ['Acro box', { list: yes }, 'Limits'],
     IconsVisibleRange: ['Plane icons range', { unit: 'km' }, 'Realism'], ThermalHelpersRange: ['Thermal helpers range', { unit: 'km' }, 'Realism'], TurnpointHelpersRange: ['Turnpoint helpers range', { unit: 'km' }, 'Realism'],
@@ -15,7 +16,7 @@
     RandomizeWeatherOnEachFlight: ['Randomize weather on each flight', { list: yes }, 'Weather'], ThermalsTemp: ['Temperature', { unit: '°C' }, 'Weather'], ThermalsDew: ['Dew point', { unit: '°C' }, 'Weather'], ThermalsInversionheight: ['Inversion height', { unit: 'm' }, 'Weather'], WindDir: ['Wind direction', { unit: '°' }, 'Weather'], WindSpeed: ['Wind speed', { unit: 'm/s' }, 'Weather'],
     Class: ['Plane class', {}, 'Plane'], Name: ['Plane or zone name', {}, 'Plane'], Skin: ['Skin', {}, 'Plane'], Water: ['Water', { unit: 'kg' }, 'Plane'], FixedMass: ['Fixed ballast', { unit: 'kg' }, 'Plane'], Bugwipers: ['Bug wipers', { list: yes }, 'Plane']
   };
-  TC.GROUPS = ['Airspace and cloud', 'Take-off', 'Start', 'All turnpoints', 'Single turnpoints', 'Finish', 'Start and time', 'Limits', 'Realism', 'Penalties', 'Weather', 'Plane', 'Task', 'Other'];
+  TC.GROUPS = ['Airspace and weather', 'Take-off', 'Start', 'All turnpoints', 'Single turnpoints', 'Finish', 'Start and time', 'Limits', 'Realism', 'Penalties', 'Weather', 'Plane', 'Task', 'Other'];
   // key -> {label, group, ...how to show it}
   TC.describe = function (key, last) {
     const m = /^TP([A-Za-z]+?)(\d+|A|F)$/.exec(key), t = m && TP[m[1]];

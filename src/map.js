@@ -7,8 +7,9 @@
   const M = TC.map = {}; let map, tiles, layers = {}, hover, project;
   M.start = function (el) {
     map = L.map(el, { preferCanvas: true, zoomControl: true, attributionControl: true, zoomSnap: 0.5 }).setView([46, 9], 6); map.attributionControl.setPrefix('');
-    for (const k of ['room', 'air', 'weather', 'task']) layers[k] = L.layerGroup().addTo(map); M.map = map;
-    map.createPane('tasks').style.zIndex = 450; M.renderer = L.canvas({ pane: 'tasks' });
+    for (const k of ['room', 'air', 'weather', 'task']) layers[k] = L.layerGroup().addTo(map); M.map = map; map.on('zoomend', () => M.placeNames());
+    for (const [k, z] of [['zones', 430], ['tasks', 450]]) { const p = map.createPane(k); p.style.zIndex = z; p.style.pointerEvents = 'none'; }      // clicks go through to the airspace below
+    M.renderer = L.canvas({ pane: 'tasks' }); M.zoneRenderer = L.canvas({ pane: 'zones' });
   };
   M.background = function (id) { if (tiles) tiles.remove(); const b = TC.BACKGROUNDS[id]; tiles = L.tileLayer(b.url, { maxZoom: 18, maxNativeZoom: b.max, attribution: b.credit, referrerPolicy: 'strict-origin-when-cross-origin' }).addTo(map); };
   M.brightness = v => { map.getPane('tilePane').style.filter = `saturate(.55) brightness(${v / 100})`; };
@@ -37,9 +38,33 @@
         if (a < 0 || b < 0 || a >= w || b >= h || room[b * w + a] >= least) continue; const o = 4 * (j * W + i); any = true; im.data[o] = 250; im.data[o + 1] = 178; im.data[o + 2] = 25; im.data[o + 3] = (i + j) % 8 < 3 ? 150 : 45; } }
     g.putImageData(im, 0, 0); if (any) L.imageOverlay(cv.toDataURL(), [[south, west], [north, east]], { interactive: false }).addTo(layers.room);
   };
+  // Puts each zone's name inside its zone where no turnpoint name covers it, or else close beside it
+  let names = [];
+  M.placeNames = function () {
+    const frame = map.getContainer().getBoundingClientRect(), taken = [...map.getContainer().querySelectorAll('.leaflet-tooltip.strong')].map(e => { const r = e.getBoundingClientRect(); return [r.left - frame.left, r.top - frame.top, r.right - frame.left, r.bottom - frame.top]; });
+    for (const { marker, place, box } of names) {
+      const P = place.map(q => { const c = map.latLngToContainerPoint(q); return [c.x, c.y]; }), b = TC.bounds(P), w = box.offsetWidth / 2 + 4, h = box.offsetHeight / 2 + 3, cx = P.reduce((t, q) => t + q[0], 0) / P.length, cy = P.reduce((t, q) => t + q[1], 0) / P.length; let best = [cx, cy], least = Infinity;
+      for (let i = 0; i <= 30; i++) for (let j = 0; j <= 30; j++) {
+        const x = b[0] - w + (b[2] - b[0] + 2 * w) * i / 30, y = b[1] - h + (b[3] - b[1] + 2 * h) * j / 30, whole = [[-w, -h], [w, -h], [w, h], [-w, h]].every(([u, v]) => TC.inside(P, x + u, y + v));
+        const cost = Math.hypot(x - cx, y - cy) + (whole ? 0 : 1000) + (taken.some(r => x - w < r[2] && x + w > r[0] && y - h < r[3] && y + h > r[1]) ? 5000 : 0); if (cost < least) { least = cost; best = [x, y]; }
+      }
+      marker.setLatLng(map.containerPointToLatLng(best)); taken.push([best[0] - w, best[1] - h, best[0] + w, best[1] + h]);
+    }
+  };
   M.weather = function (w) {
-    layers.weather.clearLayers(); if (!w) return;
-    for (const z of w.zones) { const c = TC.cloudOf(z); L.polygon(LL(z.points), { color: '#c9ced6', weight: 1.5, dashArray: '2 6', fillOpacity: 0.04 }).bindTooltip('Weather zone ' + z.name, { sticky: true, className: 'tag' }).bindPopup(() => card('Weather zone ' + z.name, c.blue ? `Blue thermals up to ${Math.round(c.inversion)} m` : `Cloud base about ${Math.round(c.base)} m above ground`, `Border ${(z.border / 1000).toFixed(1)} km`)).addTo(layers.weather); }
+    layers.weather.clearLayers(); names = []; if (!w) return;
+    // As in CLK: a solid line for the zone, a dashed one for the outer edge of its border, a light tint between them. Drawn where they are at the start.
+    const o = { renderer: M.zoneRenderer, interactive: false }, pen = (P, w, dash) => { L.polygon(P, { ...o, color: '#000', opacity: 0.45, weight: w + 2.5, dashArray: dash, fill: false }).addTo(layers.weather); L.polygon(P, { ...o, color: '#c78bff', weight: w, dashArray: dash, fill: false }).addTo(layers.weather); };
+    for (const z of w.zones) {
+      const inner = LL(z.points), c = TC.cloudOf(z);
+      if (z.border > 0) { const edge = LL(TC.zoneEdge(z.points, z.border)); L.polygon([edge, inner], { ...o, stroke: false, fillColor: '#aa5aff', fillOpacity: 0.2, fillRule: 'evenodd' }).addTo(layers.weather); pen(edge, 1.2, '7 5'); }
+      pen(inner, 2.2, null);
+      const label = document.createElement('div'), small = document.createElement('small'); label.textContent = z.name; small.textContent = c.blue ? 'blue thermals' : 'cloud base ' + Math.round(c.base / 10) * 10 + ' m'; if (z.over > 0 && !c.blue) small.textContent += `, OD ${+z.over.toFixed(1)}%`; 
+      if (z.moveSpeed > 0.01) { const a = document.createElement('span'), move = document.createElement('span'); a.className = 'arrow'; a.textContent = '↑'; a.style.transform = `rotate(${z.moveDir}deg)`; move.className = 'move'; move.append(a, Math.round(z.moveSpeed * 3.6) + ' km/h'); label.append(' ', move); }      // MoveDir is where it goes to, as in CLK
+      label.append(small);
+      const marker = L.marker(inner[0], { pane: 'zones', interactive: false, keyboard: false, icon: L.divIcon({ className: 'zone', html: label, iconSize: [0, 0] }) }).addTo(layers.weather); names.push({ marker, place: inner, box: label });
+    }
+    M.placeNames();
   };
   M.task = function (fpl, p) {
     project = p; const T = layers.task; T.clearLayers(); const o = { renderer: M.renderer }, pts = fpl.points.map(q => [q.x, q.y]);

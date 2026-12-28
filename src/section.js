@@ -48,7 +48,7 @@
     // turnpoints
     g.strokeStyle = 'rgba(255,213,74,.55)'; along.marks.forEach(d => { const x = Math.round(X(d)) + 0.5; g.beginPath(); g.moveTo(x, TOP); g.lineTo(x, base); g.stroke(); });
     if (startMax) { const x = X(along.marks[1]); g.strokeStyle = '#ffd54a'; g.lineWidth = 3; g.beginPath(); g.moveTo(x - 9, Y(startMax)); g.lineTo(x + 9, Y(startMax)); g.stroke(); g.fillStyle = '#efefef'; g.fillText(`max start ${num(startMax)} m`, x + 13, Y(startMax)); }
-    if (release) { const x = X(0) + 6, y = Y(release.altitude), wx = release.weather; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); g.fillStyle = '#efefef'; g.fillText('release', x + 9, y); if (wx && !wx.blue) { const c = Y(release.ground + wx.base); g.strokeStyle = '#dfe6ee'; g.lineWidth = 3; g.beginPath(); g.moveTo(X(0), c); g.lineTo(X(0) + 26, c); g.stroke(); g.fillText('cloud base', X(0) + 31, c); } }
+    if (release) { const x = X(0) + 6, y = Y(release.altitude); g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); g.fillStyle = '#efefef'; g.fillText('release', x + 9, y); }
     if (rowAt) { const x = X(rowAt.d); g.strokeStyle = '#338ced'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, TOP); g.lineTo(x, base); g.stroke(); }
     g.restore();
     // names of the turnpoints above, distance below
