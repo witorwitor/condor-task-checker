@@ -1,5 +1,6 @@
 // Airspace files (.air, OpenAir). The order matters: a task's list of disabled airspaces counts the AC lines from 0.
 (function () {
+  const T = TC.T;
   const FT = 0.3048;
   // -> {v: metres, agl: above ground?}
   TC.level = function (s) {
@@ -74,7 +75,7 @@
   TC.shutFrom = (a, x, y, ground) => { if (!a.waves || !a.waves.length) return TC.topAt(a, ground) > ground ? TC.floorAt(a, ground) : Infinity; const c = TC.closedAt(a, x, y, ground); return c.length ? c[0][0] : Infinity; };
   // Like Condor: C and D blue, what is allowed (free: W, E, G) green, everything else red
   TC.airKind = a => a.free ? 'free' : /^(C|D|CTR|CTA|TMA)$/i.test(a.cls) ? 'cd' : /^E$/i.test(a.cls) ? 'e' : 'other';
-  TC.levelText = l => l.agl ? (l.v < 1 ? 'ground' : Math.round(l.v) + ' m above ground') : Math.round(l.v) + ' m';
+  TC.levelText = l => l.agl ? (l.v < 1 ? T('ground') : T`${Math.round(l.v)} m above ground`) : Math.round(l.v) + ' m';
   TC.penaltyAsAir = z => ({ index: -1, cls: 'Penalty zone', name: z.name, low: { v: z.base, agl: z.base <= 0 }, high: { v: z.top, agl: false }, points: z.points, box: TC.bounds(z.points), penalty: true });
   TC.floorAt = (a, ground) => a.low.agl ? ground + a.low.v : Math.max(a.low.v, ground);
   TC.topAt = (a, ground) => a.high.agl ? ground + a.high.v : a.high.v;

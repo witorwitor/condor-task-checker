@@ -12,6 +12,8 @@ Download `Task checker v0.5.html` and open it in Chrome or Edge. Choose your Con
 
 To let Chrome remember access to the folders, keep `Start task checker.bat` next to the page and start it from there. It needs Python and opens the page from an address on your own computer. The OpenStreetMap background works only when the page is opened from a web address.
 
+The page is in English and Polish: the switch is at the top right. The CWC2027 template is built in as an example, so you can see what a template looks like before you make your own.
+
 The About page in the checker explains every check.
 
 ## Development
@@ -20,12 +22,14 @@ The About page in the checker explains every check.
 
 | File | What |
 |---|---|
+| `src/lang.js`, `src/lang/pl.json` | Languages: English texts stand in the code, translations in one file per language |
 | `src/geo.js` | Condor map metres to latitude and longitude, and back. `TC.zoneEdge` (outer edge of a weather zone) is written to follow CLK |
 | `src/fpl.js` | Reads and changes the task file, and works out the sectors |
 | `src/air.js` | Reads the landscape's airspace file. `TC.isAllowed` says which airspace gliders may fly in (template: `Check.AllowedClasses`) |
 | `src/terrain.js` | Reads the landscape's terrain file, only the part around the task |
 | `src/weather.js` | Weather zones and cloud base |
 | `src/template.js` | Templates, and the name, unit and group of every setting |
+| `templates/CWC2027_V1.0.txt` | The example template that `build.py` puts into the page |
 | `src/checks.js` | All checks, the rain check with moving zones included |
 | `src/tow.js` | The tow plane's way compared with terrain, and converting a task to an airstart |
 | `src/files.js` | Folders, permissions, saving |
@@ -34,8 +38,19 @@ The About page in the checker explains every check.
 | `src/leaflet.js`, `src/leaflet.css` | Leaflet 1.9.4, the map library |
 | `tests/core.js` | Checks readers and rules (Node.js) |
 | `tests/page.js` | Uses the page in Chrome with stand-in folders (Node.js and Playwright) |
+| `tests/lang.js` | Lists texts that a language file still lacks, and finds wrong placeholders (Node.js) |
 
-The tests are written for particular Condor tasks, a template and Condor's AA3 landscape files. These are not included, so the tests do not run from this repository alone.
+`tests/core.js` and `tests/page.js` are written for particular Condor tasks, a template and Condor's AA3 landscape files. These are not included, so those two do not run from this repository alone. `tests/lang.js` does.
+
+### Adding a language
+
+1. Copy `src/lang/pl.json` to a file named after the language code, such as `de.json`.
+2. Change `name` (shown in the switch), `locale`, `decimal` (decimal sign) and `forms` (the plural forms of the language, as in `Intl.PluralRules`, for example `["one", "other"]`).
+3. Translate the right-hand side of `texts`. The left-hand side is the English text and must stay as it is. `{0}`, `{1}` are values and may change places. `{0:błąd|błędy|błędów}` picks the word for the number, in the order of `forms`.
+4. Translate the right-hand side of `settings`, the short explanations below Condor's settings.
+5. Run `python build.py`. The language appears in the switch. A text without a translation is shown in English; `node tests/lang.js` lists them.
+
+Condor's own terms and values (Airstart, cloud base, weather zone, maximum start altitude) stay in English in every language, as in the task file. The note that "Approve task" writes into a task is always in English.
 
 ## Licence
 

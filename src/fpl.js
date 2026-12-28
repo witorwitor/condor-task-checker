@@ -16,7 +16,7 @@
         if (head) section = head[1]; else if (eq > 0) { line.key = clean.slice(0, eq).trim(); line.value = show(clean.slice(eq + 1).trim()); }
         line.section = section; this.lines.push(line);
       }
-      if (!this.get('Landscape', 'Task') || !(this.num('Count', 'Task') > 0)) throw new Error('This does not look like a Condor task file.');
+      if (!this.get('Landscape', 'Task') || !(this.num('Count', 'Task') > 0)) throw new Error(TC.T('This does not look like a Condor task file.'));
       this.read();
     }
     // The landscape's airfields: cloud base is counted from the nearest one
@@ -78,7 +78,7 @@
       this.landscape = this.get('Landscape', 'Task'); this.count = this.num('Count', 'Task'); this.last = this.count - 1;
       this.points = Array.from({ length: this.count }, (_, i) => ({ i, name: this.get('TPName' + i, 'Task') || 'Turnpoint ' + i, x: T('TPPosX', i, NaN), y: T('TPPosY', i, NaN), z: T('TPPosZ', i), type: T('TPSectorType', i), direction: T('TPSectorDirection', i),
         radius: T('TPRadius', i), angle: T('TPAngle', i, 360), width: T('TPWidth', i), height: T('TPHeight', i), azimuth: T('TPAzimuth', i) }));
-      if (this.count < 2 || this.points.some(p => !isFinite(p.x) || !isFinite(p.y))) throw new Error('The turnpoints in this task file could not be read.');
+      if (this.count < 2 || this.points.some(p => !isFinite(p.x) || !isFinite(p.y))) throw new Error(TC.T('The turnpoints in this task file could not be read.'));
       this.disabled = new Set((this.get('DisabledAirspaces', 'Task') || '').split(',').filter(s => s.trim() !== '').map(Number));
       this.penalty = []; this.penaltyBad = 0;
       for (let z = 0; z < this.num('PZCount', 'Task', 0); z++) {

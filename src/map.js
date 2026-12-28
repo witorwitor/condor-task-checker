@@ -1,5 +1,6 @@
 // The map: background, airspace, areas with little room, weather zones, sectors and the task
 (function () {
+  const T = TC.T;
   const COLOUR = TC.AIR_COLOUR = { cd: '#3987e5', e: '#3fb58a', other: '#c93f4f', free: '#3fb58a' };
   const OTM = 'Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, SRTM. Map style © <a href="https://opentopomap.org" target="_blank" rel="noopener">OpenTopoMap</a> (CC-BY-SA)';
   const OSM = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
@@ -26,7 +27,7 @@
     const size = a => (a.box[2] - a.box[0]) * (a.box[3] - a.box[1]);
     for (const a of [...air].sort((p, q) => size(q) - size(p))) {
       if (!a.points.length || (!a.low.agl && a.low.v >= below)) continue; const c = COLOUR[TC.airKind(a)], ground = a.low.agl && a.low.v < 1;
-      L.polygon(LL(a.points), { color: c, weight: a.penalty ? 3 : 1.5, dashArray: { e: '6 5', free: '6 5' }[TC.airKind(a)] || null, fillOpacity: a.free ? 0 : ground ? 0.22 : 0.05, opacity: 0.9 }).bindPopup(() => card(a.name || 'No name', 'Class: ' + a.cls + (a.type && a.type !== a.cls ? ', type: ' + a.type : ''), 'From ' + TC.levelText(a.low) + ' to ' + TC.levelText(a.high), a.free && 'Gliders may fly here, so it is not checked')).addTo(layers.air);
+      L.polygon(LL(a.points), { color: c, weight: a.penalty ? 3 : 1.5, dashArray: { e: '6 5', free: '6 5' }[TC.airKind(a)] || null, fillOpacity: a.free ? 0 : ground ? 0.22 : 0.05, opacity: 0.9 }).bindPopup(() => card(a.name || T('No name'), T('Class: ') + a.cls + (a.type && a.type !== a.cls ? T(', type: ') + a.type : ''), T('From ') + TC.levelText(a.low) + T(' to ') + TC.levelText(a.high), a.free && T('Gliders may fly here, so it is not checked'))).addTo(layers.air);
     }
   };
   // Shades every place with less room than wanted: yellow, or red where the task runs through airspace that reaches the ground
@@ -78,7 +79,7 @@
       const inner = LL(z.points), c = TC.cloudOf(z);
       if (z.border > 0) { const edge = LL(TC.zoneEdge(z.points, z.border)); L.polygon([edge, inner], { ...o, stroke: false, fillColor: '#aa5aff', fillOpacity: 0.2, fillRule: 'evenodd' }).addTo(layers.weather); pen(edge, 1.2, '7 5'); }
       pen(inner, 2.2, null);
-      const label = document.createElement('div'), small = document.createElement('small'); label.textContent = z.name; small.textContent = c.blue ? 'blue thermals' : 'cloud base ' + Math.round(c.base / 10) * 10 + ' m'; if (z.over > 0 && !c.blue) small.textContent += `, OD ${+z.over.toFixed(1)}%`; 
+      const label = document.createElement('div'), small = document.createElement('small'); label.textContent = z.name; small.textContent = c.blue ? T('blue thermals') : T`cloud base ${Math.round(c.base / 10) * 10} m`; if (z.over > 0 && !c.blue) small.textContent += `, OD ${+z.over.toFixed(1)}%`; 
       if (z.moveSpeed > 0.01) { const a = document.createElement('span'), move = document.createElement('span'); a.className = 'arrow'; a.textContent = '↑'; a.style.transform = `rotate(${z.moveDir}deg)`; move.className = 'move'; move.append(a, Math.round(z.moveSpeed * 3.6) + ' km/h'); label.append(' ', move); }      // MoveDir is where it goes to, as in CLK
       label.append(small);
       const marker = L.marker(inner[0], { pane: 'zones', interactive: false, keyboard: false, icon: L.divIcon({ className: 'zone', html: label, iconSize: [0, 0] }) }).addTo(layers.weather); names.push({ marker, place: inner, box: label });
@@ -91,31 +92,31 @@
     const num = v => Math.round(v).toLocaleString('en-GB').replace(/,/g, '\u00a0'), altitude = terrain.ground(fpl.points[0].x, fpl.points[0].y) + fpl.startHeight, start = fpl.points[1], limit = start.type !== 1 && start.height < 10000, known = (x, y) => { const b = terrain.box; return x >= b[0] && y >= b[1] && x <= b[2] && y <= b[3]; };
     const tag = (i, x, y) => {
       const d = document.createElement('div'); q = fpl.points[i], line = (t, cls) => { const e = document.createElement('small'); e.textContent = t; if (cls) e.className = cls; d.append(e); }; d.textContent = TC.shortName(fpl, i) + ': ' + q.name;
-      if (i === 1 && q.type !== 1) { line(limit ? `max start altitude ${num(q.height)} m` : 'no max start altitude'); if (limit) line(TC.startHeight(fpl, terrain)); } if (i === fpl.last && q.type !== 1) { line(q.width > 0 ? `min finish altitude ${num(q.width)} m` : 'no min finish altitude'); if (q.width > 0) line(TC.finishHeight(fpl, terrain)); }
+      if (i === 1 && q.type !== 1) { line(limit ? T`max start altitude ${num(q.height)} m` : T('no max start altitude')); if (limit) line(TC.startHeight(fpl, terrain)); } if (i === fpl.last && q.type !== 1) { line(q.width > 0 ? T`min finish altitude ${num(q.width)} m` : T('no min finish altitude')); if (q.width > 0) line(TC.finishHeight(fpl, terrain)); }
       if (i || fpl.startType === 1) return d;
       const agl = known(x, y) ? altitude - terrain.ground(x, y) : NaN, state = TC.releaseState(fpl, agl, least), over = altitude - start.height;
-      if (isNaN(agl)) line('AGL: let go to see'); else line(`${num(agl)} m AGL` + ({ high: ` ↑ too high, max ${num(TC.CONDOR_RELEASE)} m`, low: ` ↓ too low, min ${num(least)} m`, ground: ' ↓ below the ground' }[state] || ''), { high: 'red', low: 'red', ground: 'red' }[state]);
-      if (limit) line(`${num(Math.abs(over))} m ${over < 0 ? 'below' : 'above'} max start altitude`, fpl.startType === 2 && over < above ? 'red' : ''); return d;
+      if (isNaN(agl)) line(T('AGL: let go to see')); else line(`${num(agl)} m AGL` + ({ high: T` ↑ too high, max ${num(TC.CONDOR_RELEASE)} m`, low: T` ↓ too low, min ${num(least)} m`, ground: T(' ↓ below the ground') }[state] || ''), { high: 'red', low: 'red', ground: 'red' }[state]);
+      if (limit) line(T`${num(Math.abs(over))} m ${over < 0 ? T('below') : T('above')} max start altitude`, fpl.startType === 2 && over < above ? 'red' : ''); return d;
     };
     let release = null; tags = [];
-    project = p; const T = layers.task; T.clearLayers(); const o = { renderer: M.renderer }, pts = fpl.points.map(q => [q.x, q.y]);
-    L.polyline(LL(pts), { ...o, color: '#0f1115', weight: 6, opacity: 0.8, interactive: false }).addTo(T); L.polyline(LL(pts), { ...o, color: '#fff', weight: 2.5, interactive: false }).addTo(T);
-    if (around) L.polygon(LL(Array.from({ length: 72 }, (_, k) => [pts[0][0] + Math.cos(k * Math.PI / 36) * around, pts[0][1] + Math.sin(k * Math.PI / 36) * around])), { ...o, color: '#fff', weight: 1.2, dashArray: '3 5', fill: false, interactive: false }).addTo(T);      // where airspace near the release is looked for
+    project = p; const into = layers.task; into.clearLayers(); const o = { renderer: M.renderer }, pts = fpl.points.map(q => [q.x, q.y]);
+    L.polyline(LL(pts), { ...o, color: '#0f1115', weight: 6, opacity: 0.8, interactive: false }).addTo(into); L.polyline(LL(pts), { ...o, color: '#fff', weight: 2.5, interactive: false }).addTo(into);
+    if (around) L.polygon(LL(Array.from({ length: 72 }, (_, k) => [pts[0][0] + Math.cos(k * Math.PI / 36) * around, pts[0][1] + Math.sin(k * Math.PI / 36) * around])), { ...o, color: '#fff', weight: 1.2, dashArray: '3 5', fill: false, interactive: false }).addTo(into);      // where airspace near the release is looked for
     for (const q of tow) {      // the way of a tow plane that runs into terrain, up to where it does
-      const P = LL(q.points.filter(w => w.distance <= q.hit.distance).map(w => [w.x, w.y])); L.polyline(P, { ...o, color: '#ff5a5f', weight: 3, dashArray: '6 5', interactive: false }).addTo(T);
-      L.circleMarker(P[P.length - 1], { ...o, radius: 7, color: '#fff', weight: 2, fillColor: '#e0313a', fillOpacity: 1, interactive: false }).addTo(T);
+      const P = LL(q.points.filter(w => w.distance <= q.hit.distance).map(w => [w.x, w.y])); L.polyline(P, { ...o, color: '#ff5a5f', weight: 3, dashArray: '6 5', interactive: false }).addTo(into);
+      L.circleMarker(P[P.length - 1], { ...o, radius: 7, color: '#fff', weight: 2, fillColor: '#e0313a', fillOpacity: 1, interactive: false }).addTo(into);
     }
     const middle = (Math.min(...pts.map(q => q[0])) + Math.max(...pts.map(q => q[0]))) / 2;
     fpl.points.forEach((q, i) => {
       const side = i === 1 ? 'bottom' : q.x > middle ? 'left' : 'right';      // names point outwards, unless placeTags finds a better side
-      if (i) L.polygon(LL(TC.sectorOutline(TC.sectorOf(fpl, i))), { ...o, color: '#ffd54a', weight: 2, fillOpacity: 0.15, interactive: false }).addTo(T);
-      const dot = L.circleMarker(LL([[q.x, q.y]])[0], { ...o, radius: i ? 4 : 6, color: '#0f1115', weight: 2, fillColor: i ? '#ffd54a' : '#fff', fillOpacity: 1 }).bindTooltip(tag(i, q.x, q.y), { permanent: true, direction: side, offset: OFFSET[side], className: 'tag strong' }).addTo(T); if (!i) release = dot; tags.push({ dot, side, rank: i === 0 ? 0 : i === 1 ? 1 : i === fpl.last ? 2 : 3 });
+      if (i) L.polygon(LL(TC.sectorOutline(TC.sectorOf(fpl, i))), { ...o, color: '#ffd54a', weight: 2, fillOpacity: 0.15, interactive: false }).addTo(into);
+      const dot = L.circleMarker(LL([[q.x, q.y]])[0], { ...o, radius: i ? 4 : 6, color: '#0f1115', weight: 2, fillColor: i ? '#ffd54a' : '#fff', fillOpacity: 1 }).bindTooltip(tag(i, q.x, q.y), { permanent: true, direction: side, offset: OFFSET[side], className: 'tag strong' }).addTo(into); if (!i) release = dot; tags.push({ dot, side, rank: i === 0 ? 0 : i === 1 ? 1 : i === fpl.last ? 2 : 3 });
     });
     if (onMove) {
-      const from = pts[1], first = pts[2] || from, m = L.marker(LL([pts[0]])[0], { draggable: true, autoPan: true, keyboard: false, title: 'Drag to move the release', icon: L.divIcon({ className: 'grab', iconSize: [30, 30] }) }).addTo(T); let line = null;
+      const from = pts[1], first = pts[2] || from, m = L.marker(LL([pts[0]])[0], { draggable: true, autoPan: true, keyboard: false, title: T('Drag to move the release'), icon: L.divIcon({ className: 'grab', iconSize: [30, 30] }) }).addTo(into); let line = null;
       m.on('drag', () => {
-        const q = m.getLatLng(), [x, y] = TC.fromLatLon(p, q.lat, q.lng); release.setLatLng(q); release.setTooltipContent(tag(0, x, y)); const at = [[q.lat, q.lng], LL([from])[0]]; if (line) line.setLatLngs(at); else { line = L.polyline(at, { ...o, color: '#338ced', weight: 2.5, dashArray: '6 5', interactive: false }).addTo(T); m.bindTooltip('', { permanent: true, direction: 'top', offset: [0, -28], className: 'tag' }); }
-        m.setTooltipContent(`${(Math.hypot(x - from[0], y - from[1]) / 1000).toFixed(1)} km from the start, ${(x - from[0]) * (first[0] - from[0]) + (y - from[1]) * (first[1] - from[1]) > 0 ? 'on the side of the first leg' : 'behind the start line'}`);
+        const q = m.getLatLng(), [x, y] = TC.fromLatLon(p, q.lat, q.lng); release.setLatLng(q); release.setTooltipContent(tag(0, x, y)); const at = [[q.lat, q.lng], LL([from])[0]]; if (line) line.setLatLngs(at); else { line = L.polyline(at, { ...o, color: '#338ced', weight: 2.5, dashArray: '6 5', interactive: false }).addTo(into); m.bindTooltip('', { permanent: true, direction: 'top', offset: [0, -28], className: 'tag' }); }
+        m.setTooltipContent(T`${TC.km(Math.hypot(x - from[0], y - from[1]))} km from the start, ${(x - from[0]) * (first[0] - from[0]) + (y - from[1]) * (first[1] - from[1]) > 0 ? T('on the side of the first leg') : T('behind the start line')}`);
       });
       m.on('dragend', () => { const q = m.getLatLng(); onMove(...TC.fromLatLon(p, q.lat, q.lng)); });
     }
@@ -126,10 +127,10 @@
   M.point = function (x, y) { if (x === null) { if (hover) hover.remove(); hover = null; return; } const p = TC.toLatLon(project, x, y); if (!hover) hover = L.circleMarker(p, { renderer: M.renderer, radius: 8, color: '#338ced', weight: 3, fillOpacity: 0.2, interactive: false }).addTo(map); else hover.setLatLng(p); };
   // Airspaces as coloured rows, the ground on top and then upwards, so the nearest to the ground is read first. When there are too many, the highest are only counted.
   TC.airRows = function (list, ground, most, known, x, y) {
-    const state = a => a.free ? ', allowed' : TC.openedBy(a, x, y, ground).length ? TC.closedAt(a, x, y, ground).length ? ', partly opened by wave' : ', opened by wave' : '';
+    const state = a => a.free ? T(', allowed') : TC.openedBy(a, x, y, ground).length ? TC.closedAt(a, x, y, ground).length ? T(', partly opened by wave') : T(', opened by wave') : '';
     const line = (cls, name, range) => { const d = document.createElement('div'), n = document.createElement('b'), r = document.createElement('span'); d.className = cls; n.textContent = name; r.textContent = range; d.append(n, r); return d; };
     const sorted = [...list].sort(TC.lowFirst(ground)), over = sorted.length - most;
-    return [...(known ? [line('ground', 'Ground', Math.round(ground) + ' m')] : []), ...sorted.slice(0, most).map(a => line('air ' + TC.airKind(a), `${a.name || 'No name'} (${a.cls}${state(a)})`, `${TC.levelText(a.low)} to ${TC.levelText(a.high)}`)), ...(over > 0 ? [line('more', `${over} more above`, '')] : []), ...(list.length ? [] : [line('more', 'No active airspace', '')])];
+    return [...(known ? [line('ground', T('Ground'), Math.round(ground) + ' m')] : []), ...sorted.slice(0, most).map(a => line('air ' + TC.airKind(a), `${a.name || T('No name')} (${a.cls}${state(a)})`, T`${TC.levelText(a.low)} to ${TC.levelText(a.high)}`)), ...(over > 0 ? [line('more', T`${over} more above`, '')] : []), ...(list.length ? [] : [line('more', T('No active airspace'), '')])];
   };
   // The airspaces at the mouse, the nearest to the ground on top, as in the cross section's list
   let below = null, waiting = null;

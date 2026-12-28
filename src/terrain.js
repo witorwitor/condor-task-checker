@@ -1,11 +1,12 @@
 // The landscape's terrain file (.trn): 36 bytes about the map, then a height every 90 m, column by column from the right edge, each from the bottom up.
 (function () {
+  const T = TC.T;
   class Terrain {
     static async open(file) {
       const v = new DataView(await file.slice(0, 36).arrayBuffer()), t = new Terrain();
       t.file = file; t.w = v.getInt32(0, true); t.h = v.getInt32(4, true); t.cell = Math.abs(v.getFloat32(8, true));
       t.projection = { originE: v.getFloat32(20, true), originN: v.getFloat32(24, true), zone: v.getInt32(28, true), south: String.fromCharCode(v.getUint8(32)) === 'S' };
-      const p = t.projection; if (!(t.w > 0 && t.h > 0 && t.cell > 1 && p.zone >= 1 && p.zone <= 60) || file.size < 36 + 2 * t.w * t.h) throw new Error('This terrain file has a layout that is not known.');
+      const p = t.projection; if (!(t.w > 0 && t.h > 0 && t.cell > 1 && p.zone >= 1 && p.zone <= 60) || file.size < 36 + 2 * t.w * t.h) throw new Error(T('This terrain file has a layout that is not known.'));
       t.width = (t.w - 1) * t.cell; t.height = (t.h - 1) * t.cell; return t;
     }
     // Reads only the part that is needed

@@ -1,5 +1,6 @@
 // The cross section along the straight lines of the task
 (function () {
+  const T = TC.T;
   const S = TC.section = {}, L = 56, R = 14, TOP = 34, B = 26; let cv, tip, data = null, rowAt = null;
   // Airspace that begins less than this above the ground is always on the picture
   const MARGIN = 3000, STEP = 500, LOWEST = 1000, HIGHEST = 15000; let own = 0, shown = 0;      // own: the top set by hand, 0 = chosen here
@@ -18,7 +19,7 @@
   function show(d, px, r) {
     const rows = data.along.rows; let a = 0, b = rows.length - 1; while (a < b) { const m = (a + b) >> 1; if (rows[m].d < d) a = m + 1; else b = m; } rowAt = rows[a]; S.draw(); TC.map.point(rowAt.x, rowAt.y);
     const q = rowAt, line = (t, tag) => { const e = document.createElement(tag); e.textContent = t; return e; }, high = cv.parentElement.clientHeight;
-    tip.replaceChildren(line(`${TC.shortName(data.fpl, q.leg)} to ${TC.shortName(data.fpl, q.leg + 1)}, ${((q.d - data.along.marks[q.leg]) / 1000).toFixed(1)} km`, 'h4'), line(isFinite(q.room) ? `Room below airspace ${num(q.room)} m` : 'No airspace to stay out of above', 'p'), ...TC.airRows(q.over, q.ground, Math.max(2, Math.floor((high - 85) / 20)), true, q.x, q.y));
+    tip.replaceChildren(line(T`${TC.shortName(data.fpl, q.leg)} to ${TC.shortName(data.fpl, q.leg + 1)}, ${TC.km(q.d - data.along.marks[q.leg])} km`, 'h4'), line(isFinite(q.room) ? T`Room below airspace ${num(q.room)} m` : T('No airspace to stay out of above'), 'p'), ...TC.airRows(q.over, q.ground, Math.max(2, Math.floor((high - 85) / 20)), true, q.x, q.y));
     tip.hidden = false; const w = tip.offsetWidth; tip.style.top = Math.max(2, Math.min(40, high - tip.offsetHeight - 4)) + 'px'; tip.style.left = Math.max(4, px + w + 24 > r.width ? px - w - 14 : px + 14) + 'px';
   }
   S.set = function (d) { data = d; rowAt = null; tip.hidden = true; S.draw(); };
@@ -51,8 +52,8 @@
     const used = []; g.textAlign = 'left'; for (const { s, rows: q } of shapes) { const x1 = Math.max(L, X(q[0].d)) + 6, x2 = X(q[q.length - 1].d) - 4, text = s.name || s.cls, w = g.measureText(text).width, y = Math.max(...q.map(r => -Y(TC.floorAt(s, r.ground)))) * -1 - 9; if (w > x2 - x1 || y < TOP + 6 || used.some(u => x1 < u[1] && x1 + w > u[0] && Math.abs(y - u[2]) < 14)) continue; used.push([x1, x1 + w, y]); g.fillStyle = '#efefef'; g.fillText(text, x1, y); }
     // turnpoints
     g.strokeStyle = 'rgba(255,213,74,.55)'; along.marks.forEach(d => { const x = Math.round(X(d)) + 0.5; g.beginPath(); g.moveTo(x, TOP); g.lineTo(x, base); g.stroke(); });
-    if (startMax) { const x = X(along.marks[1]); g.strokeStyle = '#ffd54a'; g.lineWidth = 3; g.beginPath(); g.moveTo(x - 9, Y(startMax)); g.lineTo(x + 9, Y(startMax)); g.stroke(); g.fillStyle = '#efefef'; g.fillText(`max start ${num(startMax)} m`, x + 13, Y(startMax)); }
-    if (release) { const x = X(0) + 6, y = Y(release.altitude); g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); g.fillStyle = '#efefef'; g.fillText('release', x + 9, y); }
+    if (startMax) { const x = X(along.marks[1]); g.strokeStyle = '#ffd54a'; g.lineWidth = 3; g.beginPath(); g.moveTo(x - 9, Y(startMax)); g.lineTo(x + 9, Y(startMax)); g.stroke(); g.fillStyle = '#efefef'; g.fillText(T`max start ${num(startMax)} m`, x + 13, Y(startMax)); }
+    if (release) { const x = X(0) + 6, y = Y(release.altitude); g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); g.fillStyle = '#efefef'; g.fillText(T('release'), x + 9, y); }
     if (rowAt) { const x = X(rowAt.d); g.strokeStyle = '#338ced'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, TOP); g.lineTo(x, base); g.stroke(); }
     g.restore();
     // names of the turnpoints above, distance below

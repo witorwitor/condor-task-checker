@@ -1,5 +1,6 @@
 // Folders and files. In Chrome and Edge the folders are chosen once and remembered; other browsers open and download single files.
 (function () {
+  const T = TC.T;
   const F = TC.files = { can: !!window.showDirectoryPicker, dirs: {} };
   F.KINDS = {
     condor: { name: 'Condor', mode: 'read', what: 'Where Condor is installed, such as C:\\Condor3. Only read: airspace, airfields and terrain of each landscape.' },
@@ -17,8 +18,8 @@
   F.askAll = async function () { for (const { d, mode } of F.waiting()) d.open = await allowed(d.handle, mode, true); };
   F.choose = async function (k) {
     let h; try { h = await window.showDirectoryPicker({ id: k, mode: F.KINDS[k].mode }); } catch (e) { if (e.name === 'AbortError') return false; throw e; }
-    if (k === 'condor' && !await sub(h, 'Landscapes')) throw new Error(`"${h.name}" has no Landscapes folder in it. Choose the folder where Condor is installed.`);
-    if (k === 'templates' && await F.inCondor(h)) throw new Error('That folder is inside your Condor folder, which this page never changes. Choose another one for templates.');
+    if (k === 'condor' && !await sub(h, 'Landscapes')) throw new Error(T`"${h.name}" has no Landscapes folder in it. Choose the folder where Condor is installed.`);
+    if (k === 'templates' && await F.inCondor(h)) throw new Error(T('That folder is inside your Condor folder, which this page never changes. Choose another one for templates.'));
     F.dirs[k] = { handle: h, open: true }; await stored('readwrite', s => s.put(h, k)); return true;
   };
   // Nothing in the Condor folder is ever changed, not even through another folder that was chosen inside it
@@ -58,17 +59,20 @@
   // Adds a folder with linked landscapes. With a name, that landscape has to be in it.
   F.addLands = async function (name) {
     let h; try { h = await window.showDirectoryPicker({ id: 'landscapes', mode: 'read' }); } catch (e) { if (e.name === 'AbortError') return false; throw e; }
-    const names = await namesIn(h); if (!names.length) throw new Error(`No landscapes were found in "${h.name}". Choose the real folder on the other drive, not the link in Condor's folder.`);
-    if (name && !await landIn(h, name)) throw new Error(`${name} is not in "${h.name}". It has: ${names.join(', ')}.`);
+    const names = await namesIn(h); if (!names.length) throw new Error(T`No landscapes were found in "${h.name}". Choose the real folder on the other drive, not the link in Condor's folder.`);
+    if (name && !await landIn(h, name)) throw new Error(T`${name} is not in "${h.name}". It has: ${names.join(', ')}.`);
     for (const d of F.lands) if (await d.handle.isSameEntry(h)) { d.open = true; return true; }
     F.lands.push({ handle: h, open: true }); await keepLands(); return true;
   };
   F.dropLands = async function (d) { F.lands = F.lands.filter(x => x !== d); await keepLands(); };
+  // Where a task is in the flight plans folder. folder and file are what is remembered, where is what is shown.
+  const place = path => { const d = F.dir('tasks').name, up = path.slice(0, -1); return { folder: [d, ...up].join('/'), file: [d, ...path].join('/'), where: up.length ? up.join(' / ') : d }; };
+  F.placeOf = async function (h) { const d = F.dir('tasks'); let path = null; if (d && h) try { path = await d.resolve(h); } catch (e) { } if (!path || !path.length) return null; const p = place(path); return { ...p, name: p.where }; };
   F.tasks = async function () {
-    const out = [], walk = async (dir, path, deep) => { for await (const h of dir.values()) { if (h.kind === 'directory') { if (deep < 4) await walk(h, path + h.name + ' / ', deep + 1); } else if (/\.fpl$/i.test(h.name)) out.push({ handle: h, name: h.name, path, time: (await h.getFile()).lastModified }); } };
-    const d = F.dir('tasks'); if (d) await walk(d, '', 0); return out.sort((a, b) => b.time - a.time);
+    const out = [], walk = async (dir, path, deep) => { for await (const h of dir.values()) { if (h.kind === 'directory') { if (deep < 4) await walk(h, [...path, h.name], deep + 1); } else if (/\.fpl$/i.test(h.name)) out.push({ handle: h, name: h.name, ...place([...path, h.name]), time: (await h.getFile()).lastModified }); } };
+    const d = F.dir('tasks'); if (d) await walk(d, [], 0); return out.sort((a, b) => b.time - a.time);
   };
-  F.write = async function (handle, data) { if (await F.inCondor(handle)) throw new Error('This file is in your Condor folder, which this page never changes.'); if (!await allowed(handle, 'readwrite', true)) throw new Error('The browser did not get permission to change the file.'); const w = await handle.createWritable(); await w.write(data); await w.close(); };
+  F.write = async function (handle, data) { if (await F.inCondor(handle)) throw new Error(T('This file is in your Condor folder, which this page never changes.')); if (!await allowed(handle, 'readwrite', true)) throw new Error(T('The browser did not get permission to change the file.')); const w = await handle.createWritable(); await w.write(data); await w.close(); };
   F.download = function (name, data) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data])); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); };
 
   // Templates: in the chosen folder, or else in this browser
@@ -76,5 +80,5 @@
   const byName = (a, b) => a.localeCompare(b);
   F.templates = async function () { const d = F.dir('templates'); if (!d) return Object.keys(box.all()).sort(byName); const out = []; for await (const h of d.values()) if (h.kind === 'file' && /\.txt$/i.test(h.name)) out.push(h.name.slice(0, -4)); return out.sort(byName); };
   F.readTemplate = async function (name) { const d = F.dir('templates'); if (!d) return box.all()[name]; const h = await sub(d, name + '.txt', 'file'); return h ? TC.text(new Uint8Array(await (await h.getFile()).arrayBuffer())) : undefined; };
-  F.saveTemplate = async function (name, text) { const d = F.dir('templates'); if (d && await F.inCondor(d)) throw new Error('The templates folder is inside your Condor folder, which this page never changes.'); if (!d) { const v = box.all(); v[name] = text; box.put(v); return; } const h = await sub(d, name + '.txt', 'file') || await d.getFileHandle(name + '.txt', { create: true }); const w = await h.createWritable(); await w.write(text); await w.close(); };
+  F.saveTemplate = async function (name, text) { const d = F.dir('templates'); if (d && await F.inCondor(d)) throw new Error(T('The templates folder is inside your Condor folder, which this page never changes.')); if (!d) { const v = box.all(); v[name] = text; box.put(v); return; } const h = await sub(d, name + '.txt', 'file') || await d.getFileHandle(name + '.txt', { create: true }); const w = await h.createWritable(); await w.write(text); await w.close(); };
 })();

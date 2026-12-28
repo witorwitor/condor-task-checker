@@ -2,16 +2,18 @@
 // TP...A = all turnpoints between start and finish, TP...F = finish, 1 = start, 0 = take-off. Lines with # are notes.
 // The settings of this page's own checks live in the same file: Check.MinRoom and the others in TC.DEFAULTS.
 (function () {
-  TC.DEFAULTS = { 'Check.MinRoom': 1000, 'Check.AllowedClasses': 'W, GSEC, E, G', 'Check.MinStartHeight': 1500, 'Check.CloudMargin': 200, 'Check.MaxOverdevelopment': 0, 'Check.SlowSpeed': 80, 'Check.MinReleaseHeight': 200, 'Check.ReleaseDistance': 5, 'Check.ReleaseHeight': 300, 'Check.ReleaseBehindStart': 1, 'Check.ReleaseMin': 5, 'Check.ReleaseMax': 20, 'Check.ReleaseAboveStart': 500, 'Check.ReleaseZoneOffStart': 1 };
+  const T = TC.T;
+  TC.DEFAULTS = { 'Check.MinRoom': 1000, 'Check.AllowedClasses': 'W, GSEC, E, G', 'Check.MinStartHeight': 1500, 'Check.MinFinishHeight': 300, 'Check.CloudMargin': 200, 'Check.MaxOverdevelopment': 0, 'Check.SlowSpeed': 80, 'Check.MinReleaseHeight': 200, 'Check.ReleaseDistance': 5, 'Check.ReleaseHeight': 300, 'Check.ReleaseBehindStart': 1, 'Check.ReleaseMin': 5, 'Check.ReleaseMax': 20, 'Check.ReleaseAboveStart': 500, 'Check.ReleaseZoneOffStart': 1 };
   const OWN = TC.OWN = 'Extra checks';      // not in the task file
   // The extra checks, in the order and under the headings of the Templates page
-  TC.OWN_PARTS = { Airspace: ['MinRoom', 'AllowedClasses'], Start: ['MinStartHeight'], Release: ['MinReleaseHeight', 'CloudMargin', 'ReleaseDistance', 'ReleaseHeight'], 'In-air start only': ['ReleaseBehindStart', 'ReleaseMin', 'ReleaseMax', 'ReleaseAboveStart', 'ReleaseZoneOffStart'], Rain: ['MaxOverdevelopment', 'SlowSpeed'] };
+  TC.OWN_PARTS = { Airspace: ['MinRoom', 'AllowedClasses'], Start: ['MinStartHeight'], Finish: ['MinFinishHeight'], Release: ['MinReleaseHeight', 'CloudMargin', 'ReleaseDistance', 'ReleaseHeight'], 'In-air start only': ['ReleaseBehindStart', 'ReleaseMin', 'ReleaseMax', 'ReleaseAboveStart', 'ReleaseZoneOffStart'], Rain: ['MaxOverdevelopment', 'SlowSpeed'] };
   const yes = { 0: 'No', 1: 'Yes' };
   const TP = { SectorType: ['Sector type', { list: { 0: 'Classic', 1: 'Window' } }], SectorDirection: ['Sector direction', {}], Radius: ['Radius', { unit: 'm' }], Angle: ['Sector angle', { unit: '°' }], Altitude: ['Window altitude', { unit: 'm' }], Width: ['Minimum altitude', { unit: 'm' }], Height: ['Maximum altitude', { unit: 'm' }], Azimuth: ['Direction', { unit: '°' }], PosX: ['Position X', { unit: 'm' }], PosY: ['Position Y', { unit: 'm' }], PosZ: ['Ground height', { unit: 'm' }], Airport: ['Airport', { list: yes }], Name: ['Name', {}] };
   const K = {
     'Check.MinRoom': ['Room needed between ground and airspace', { unit: 'm' }, OWN], 'Check.CloudMargin': ['Release at least this far below cloud base', { unit: 'm' }, OWN],
     'Check.AllowedClasses': ['Airspace classes without penalty in Condor', { text: true, hint: 'As far as known, Condor gives no penalty in these. Where W overlaps other airspace, W counts.' }, OWN],
     'Check.MinStartHeight': ['Maximum start altitude at least this high above the ground at the start (0 for no check)', { unit: 'm' }, OWN],
+    'Check.MinFinishHeight': ['Minimum finish altitude at least this high above the ground at the finish (0 for no check)', { unit: 'm' }, OWN],
     'Check.MinReleaseHeight': ['Release at least this high above the ground', { unit: 'm' }, OWN],
     'Check.ReleaseDistance': ['No airspace this close to the release', { unit: 'km' }, OWN], 'Check.ReleaseHeight': ['Airspace near the release counts when this close to its height', { unit: 'm' }, OWN],
     'Check.ReleaseBehindStart': ['Check that the release is behind the start line, away from the first leg', { list: yes }, OWN], 'Check.ReleaseMin': ['Least distance from release to start', { unit: 'km' }, OWN], 'Check.ReleaseMax': ['Greatest distance from release to start', { unit: 'km' }, OWN], 'Check.ReleaseZoneOffStart': ['Check that the release weather zone stays off the start sector', { list: yes }, OWN],
@@ -40,13 +42,13 @@
   const SEASONS = { spring: 2, summer: 5, autumn: 8, winter: 11 }, MONTHS = { spring: 'March to May', summer: 'June to August', autumn: 'September to November', winter: 'December to February' }, OTHER = { spring: 'autumn', summer: 'winter', autumn: 'spring', winter: 'summer' };
   TC.SEASONS = Object.keys(SEASONS);
   TC.seasonOf = (day, south) => { const m = new Date(DAY0 + Math.floor(day) * 864e5).getUTCMonth(), s = TC.SEASONS.find(k => (m - SEASONS[k] + 12) % 12 < 3); return south ? OTHER[s] : s; };
-  TC.seasonMonths = (season, south) => MONTHS[south ? OTHER[season] : season];
+  TC.seasonMonths = (season, south) => T(MONTHS[south ? OTHER[season] : season]);
   // The 15th of the season's middle month, in the same year as the given day
   TC.midSeason = (season, day, south) => (Date.UTC(new Date(DAY0 + Math.floor(day) * 864e5).getUTCFullYear(), (SEASONS[south ? OTHER[season] : season] + 1) % 12, 15) - DAY0) / 864e5;
   TC.show = function (d, value) {
     const n = +value; if (value === '' || value === undefined || isNaN(n)) return String(value ?? '');
     if (d.list) return d.list[n] ?? String(value); if (d.named && d.named[n]) return d.named[n];
-    if (d.kind === 'date') return new Date(DAY0 + n * 864e5).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    if (d.kind === 'date') return new Date(DAY0 + n * 864e5).toLocaleDateString(TC.locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
     if (d.kind === 'clock') { const min = Math.round(n * 60); return String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0'); }
     if (d.kind === 'minutes') return +(n * 60).toFixed(1) + ' min';
     return +n.toFixed(3) + (d.unit ? (d.unit === '°' ? '' : ' ') + d.unit : '');
