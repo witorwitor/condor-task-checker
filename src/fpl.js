@@ -5,6 +5,8 @@
   const show = s => { if (!/[\x80-\xff]/.test(s)) return s; const b = toBytes(s); try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { return new TextDecoder('windows-1252').decode(b); } };
   TC.text = bytes => show(toBin(bytes));
 
+  const NOTE = /\s*\[(Checked with Condor Task Checker[^\]]*)\]/, plain = s => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/Ł/g, 'L').replace(/ß/g, 'ss').replace(/\[/g, '(').replace(/\]/g, ')').replace(/[^\x20-\x7e]/g, '_');
+
   class Fpl {
     constructor(bytes) {
       this.lines = []; let section = '';
@@ -17,6 +19,8 @@
       if (!this.get('Landscape', 'Task') || !(this.num('Count', 'Task') > 0)) throw new Error('This does not look like a Condor task file.');
       this.read();
     }
+    // The landscape's airfields: cloud base is counted from the nearest one
+    useAirfields(list) { this.airfields = list; this.read(); }
     find(key, section) { return this.lines.filter(l => l.key === key && (section === undefined || l.section === section)); }
     get(key, section) { const l = this.find(key, section)[0]; return l ? l.value : undefined; }
     num(key, section, other = NaN) { const v = this.get(key, section); return v === undefined || v === '' || isNaN(+v) ? other : +v; }
@@ -36,10 +40,35 @@
       for (const l of this.lines) { const m = /^\s*\[WeatherZone(\d+)\]\s*$/.exec(l.text); if (m && +m[1] > 0) l.text = `[${name(+m[1] + 1)}]`; }
       this.lines.splice(at, 0, ...out.map(text => ({ text, eol }))); this.again(); this.set([{ key: 'WZCount', value: count + 1 }]);
     }
+    // Takes a weather zone out, as Condor does: its lines go, the ones after it move down, and the count is one less. Zone 0, the base weather, stays.
+    removeZone(k) {
+      if (!(k > 0) || !this.lines.some(l => l.section === 'WeatherZone' + k)) return;
+      this.lines = this.lines.filter(l => l.section !== 'WeatherZone' + k); const count = this.num('WZCount', undefined, 1);
+      for (const l of this.lines) { const m = /^\s*\[WeatherZone(\d+)\]\s*$/.exec(l.text); if (m && +m[1] > k) l.text = `[WeatherZone${+m[1] - 1}]`; }
+      this.again(); this.set([{ key: 'WZCount', value: count - 1 }]);
+    }
+    // Puts the release somewhere else, with the ground height there and its height above it. Its own weather zone goes along.
+    moveRelease(x, y, ground, height) {
+      const p = this.points[0], dx = x - p.x, dy = y - p.y, v = n => String(Math.fround(n)), T = (key, value) => ({ key, section: 'Task', value });      // Condor keeps places as 32-bit numbers
+      const zones = TC.releaseOwn(this).flatMap(z => z.points.flatMap(([a, b], i) => [{ key: `Polygon${i}X`, section: 'WeatherZone' + z.index, value: v(a + dx) }, { key: `Polygon${i}Y`, section: 'WeatherZone' + z.index, value: v(b + dy) }]));
+      this.set([{ key: 'StartHeight', value: String(Math.round(height)) }, T('TPPosX0', v(x)), T('TPPosY0', v(y)), T('TPPosZ0', String(Math.round(ground))), ...zones]);
+    }
     disable(list) {
       const value = [...new Set([...this.disabled, ...list])].sort((a, b) => a - b).join(',');
       if (this.find('DisabledAirspaces', 'Task').length) return this.set([{ key: 'DisabledAirspaces', section: 'Task', value }]);
       const last = this.lines.map(l => l.section === 'Task' && !!l.key).lastIndexOf(true); this.lines.splice(last + 1, 0, { text: 'DisabledAirspaces=' + value, eol: this.lines[last].eol || '\r\n' }); this.again();
+    }
+    // Our note in the task description, which Condor shows with the task: [Checked with Condor Task Checker ...]. One line, plain letters; the pilot's own words around it stay as they are.
+    get note() { const m = NOTE.exec(this.get('Text', 'Description') || ''); return m ? m[1] : ''; }
+    setNote(note) {
+      let line = this.find('Text', 'Description')[0]; if (!note && !line) return;
+      if (!line) {
+        const last = this.lines[this.lines.length - 1], eol = this.lines[0].eol || '\r\n', head = this.lines.findIndex(l => /^\s*\[Description\]\s*$/.test(l.text)); line = { text: 'Text=', eol };
+        if (head >= 0) { this.lines[head].eol = this.lines[head].eol || eol; this.lines.splice(head + 1, 0, line); }
+        else { last.eol = last.eol || eol; if (last.text.trim()) this.lines.push({ text: '', eol }); this.lines.push({ text: '[Description]', eol }, line, { text: '', eol }); }
+      }
+      const at = line.text.indexOf('=') + 1, own = line.text.slice(at).replace(NOTE, '').replace(/\s+$/, '');
+      line.text = line.text.slice(0, at) + (note ? (own ? own + ' ' : '') + `[${plain(note)}]` : own); this.again();
     }
     again() { const f = new Fpl(this.bytes()); this.lines = f.lines; this.read(); }
     bytes() { return toBytes(this.lines.map(l => l.text + l.eol).join('')); }

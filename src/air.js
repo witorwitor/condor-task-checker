@@ -27,9 +27,10 @@
     for (const raw of text.split(/\r\n|\n|\r/)) {
       const line = raw.replace(/\*.*$/, '').trim(); if (!line) continue;
       const k = line.slice(0, 2).toUpperCase(), rest = line.slice(2).trim();
-      if (k === 'AC') { a = { index: list.length, cls: rest, name: '', low: null, high: null, points: [] }; list.push(a); dir = 1; centre = null; continue; }
+      if (k === 'AC') { a = { index: list.length, cls: rest, type: '', name: '', low: null, high: null, points: [] }; list.push(a); dir = 1; centre = null; continue; }
       if (!a) continue;
       if (k === 'AN') a.name = rest;
+      else if (k === 'AY') a.type = rest;                     // some files say more than the class: P, Q, R, W
       else if (k === 'AL') { a.lowText = rest; a.low = TC.level(rest); }
       else if (k === 'AH') { a.highText = rest; a.high = TC.level(rest); }
       else if (k === 'DP') { const p = places(rest, project); if (p.length) a.points.push(p[0]); else bad++; }
@@ -45,11 +46,39 @@
     }
     list.bad = bad; return list;
   };
-  // Like Condor: C and D blue, E green, everything else red
-  TC.airKind = a => /^(C|D|CTR|CTA|TMA)$/i.test(a.cls) ? 'cd' : /^E$/i.test(a.cls) ? 'e' : 'other';
+  // Which airspace costs no penalty, from its class (the AC line), so that it works for every landscape. Condor's manual does not say. From its forum
+  // (viewtopic.php?p=192702, January 2025): none in W, E and G, and W goes before any airspace it overlaps. The forum also says that a type (AY line) W or GSEC
+  // counts as W. A pilot found a class C zone of type W to be plain class C in Condor, so the type is left out for the other classes: a wrong "allowed" costs points, a wrong warning does not.
+  // The one exception is unclassified airspace, seen in Condor: type W is green (allowed here, but it opens nothing), type R is closed.
+  const WAVE = /^(W|GSEC)$/i;
+  TC.isAllowed = function (t) {
+    const rule = t.rules.find(r => r.key === 'Check.AllowedClasses'), classes = (rule ? rule.value : TC.DEFAULTS['Check.AllowedClasses']).toUpperCase().split(/[,;]/).map(s => s.trim()).filter(Boolean);
+    return a => !a.penalty && (classes.includes(a.cls.toUpperCase()) || (/^UNCLASSIFIED$/i.test(a.cls) && WAVE.test(a.type) && classes.includes('W')));
+  };
+  // An active wave airspace opens any other airspace where the two overlap, in area and in height, but no penalty zone.
+  // Marks what is allowed (free), and gives every other airspace the wave airspaces that may open it. Returns the airspace that is still to stay out of.
+  TC.sortAir = function (t, air) {
+    const allowed = TC.isAllowed(t); for (const a of air) a.free = allowed(a); const wave = air.filter(a => a.free && WAVE.test(a.cls));
+    for (const a of air) a.waves = a.free || a.penalty ? [] : wave.filter(w => w.box[0] <= a.box[2] && w.box[2] >= a.box[0] && w.box[1] <= a.box[3] && w.box[3] >= a.box[1]);
+    return air.filter(a => !a.free);
+  };
+  // The wave airspaces that open a part of this airspace at a place inside it
+  TC.openedBy = (a, x, y, ground) => (a.waves || []).filter(w => TC.covers(w, x, y) && Math.min(TC.topAt(w, ground), TC.topAt(a, ground)) - Math.max(TC.floorAt(w, ground), TC.floorAt(a, ground)) > 5);
+  // The heights that are still closed at a place inside it, from the lowest up: [[from, to]]
+  TC.closedAt = function (a, x, y, ground) {
+    const top = TC.topAt(a, ground); if (top <= ground) return []; let left = [[TC.floorAt(a, ground), top]];
+    if (a.waves && a.waves.length) for (const w of TC.openedBy(a, x, y, ground)) { const lo = TC.floorAt(w, ground), hi = TC.topAt(w, ground); left = left.flatMap(([p, q]) => hi <= p || lo >= q ? [[p, q]] : [[p, lo], [hi, q]].filter(([m, n]) => n - m > 5)); }      // a few metres are rounding
+    return left;
+  };
+  // The lowest closed height at a place inside it. Infinity: nothing is closed.
+  TC.shutFrom = (a, x, y, ground) => { if (!a.waves || !a.waves.length) return TC.topAt(a, ground) > ground ? TC.floorAt(a, ground) : Infinity; const c = TC.closedAt(a, x, y, ground); return c.length ? c[0][0] : Infinity; };
+  // Like Condor: C and D blue, what is allowed (free: W, E, G) green, everything else red
+  TC.airKind = a => a.free ? 'free' : /^(C|D|CTR|CTA|TMA)$/i.test(a.cls) ? 'cd' : /^E$/i.test(a.cls) ? 'e' : 'other';
   TC.levelText = l => l.agl ? (l.v < 1 ? 'ground' : Math.round(l.v) + ' m above ground') : Math.round(l.v) + ' m';
   TC.penaltyAsAir = z => ({ index: -1, cls: 'Penalty zone', name: z.name, low: { v: z.base, agl: z.base <= 0 }, high: { v: z.top, agl: false }, points: z.points, box: TC.bounds(z.points), penalty: true });
   TC.floorAt = (a, ground) => a.low.agl ? ground + a.low.v : Math.max(a.low.v, ground);
   TC.topAt = (a, ground) => a.high.agl ? ground + a.high.v : a.high.v;
+  // For every list of airspaces: the one nearest to the ground first
+  TC.lowFirst = ground => (p, q) => TC.floorAt(p, ground) - TC.floorAt(q, ground) || TC.topAt(p, ground) - TC.topAt(q, ground);
   TC.covers = (a, x, y) => x >= a.box[0] && x <= a.box[2] && y >= a.box[1] && y <= a.box[3] && TC.inside(a.points, x, y);
 })();

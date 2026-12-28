@@ -1,6 +1,12 @@
 // The cross section along the straight lines of the task
 (function () {
   const S = TC.section = {}, L = 56, R = 14, TOP = 34, B = 26; let cv, tip, data = null, rowAt = null;
+  // Airspace that begins less than this above the ground is always on the picture
+  const MARGIN = 3000, STEP = 500, LOWEST = 1000, HIGHEST = 15000; let own = 0, shown = 0;      // own: the top set by hand, 0 = chosen here
+  S.seen = rows => { let top = 0; for (const r of rows) for (const s of r.over) { const f = TC.floorAt(s, r.ground); if (f - r.ground < MARGIN) top = Math.max(top, f + 500); } return top; };
+  S.top = () => shown;
+  // How: 1 higher, -1 lower, 0 back to the automatic scale
+  S.scale = function (how) { own = how ? Math.max(LOWEST, Math.min(HIGHEST, how > 0 ? Math.floor(shown / STEP + 1) * STEP : Math.ceil(shown / STEP - 1) * STEP)) : 0; S.draw(); return own; };
   const num = v => Math.round(v).toLocaleString('en-GB').replace(/,/g, '\u00a0');
   S.start = function (canvas, box) {
     cv = canvas; tip = box; new ResizeObserver(() => S.draw()).observe(cv.parentElement);
@@ -11,12 +17,9 @@
   function leave() { rowAt = null; tip.hidden = true; S.draw(); if (data) TC.map.point(null); }
   function show(d, px, r) {
     const rows = data.along.rows; let a = 0, b = rows.length - 1; while (a < b) { const m = (a + b) >> 1; if (rows[m].d < d) a = m + 1; else b = m; } rowAt = rows[a]; S.draw(); TC.map.point(rowAt.x, rowAt.y);
-    const q = rowAt, line = (t, strong) => { const e = document.createElement(strong ? 'b' : 'div'); e.textContent = t; tip.append(e); }; tip.replaceChildren();
-    line(`${TC.shortName(data.fpl, q.leg)} to ${TC.shortName(data.fpl, q.leg + 1)}, ${((q.d - data.along.marks[q.leg]) / 1000).toFixed(1)} km`, true); line(`Ground ${num(q.ground)} m`);
-    line(isFinite(q.room) ? `Room below airspace ${num(q.room)} m` : 'No active airspace above');
-    for (const s of [...q.over].sort((m, n) => TC.floorAt(m, q.ground) - TC.floorAt(n, q.ground)).slice(0, 5)) line(`${s.name || s.cls} (${s.cls}): ${TC.levelText(s.low)} to ${TC.levelText(s.high)}`);
-    if (q.over.length > 5) line(`and ${q.over.length - 5} more`);
-    tip.hidden = false; const w = tip.offsetWidth; tip.style.left = Math.max(4, px + w + 24 > r.width ? px - w - 14 : px + 14) + 'px';
+    const q = rowAt, line = (t, tag) => { const e = document.createElement(tag); e.textContent = t; return e; }, high = cv.parentElement.clientHeight;
+    tip.replaceChildren(line(`${TC.shortName(data.fpl, q.leg)} to ${TC.shortName(data.fpl, q.leg + 1)}, ${((q.d - data.along.marks[q.leg]) / 1000).toFixed(1)} km`, 'h4'), line(isFinite(q.room) ? `Room below airspace ${num(q.room)} m` : 'No airspace to stay out of above', 'p'), ...TC.airRows(q.over, q.ground, Math.max(2, Math.floor((high - 85) / 20)), true, q.x, q.y));
+    tip.hidden = false; const w = tip.offsetWidth; tip.style.top = Math.max(2, Math.min(40, high - tip.offsetHeight - 4)) + 'px'; tip.style.left = Math.max(4, px + w + 24 > r.width ? px - w - 14 : px + 14) + 'px';
   }
   S.set = function (d) { data = d; rowAt = null; tip.hidden = true; S.draw(); };
   S.draw = function () {
@@ -24,7 +27,8 @@
     const { along, fpl, least, release } = data, rows = along.rows; g.font = '12px system-ui, "Segoe UI", sans-serif';
     let peak = 0, floor = Infinity, low = Infinity; for (const r of rows) { peak = Math.max(peak, r.ground); low = Math.min(low, r.ground); for (const s of r.over) floor = Math.min(floor, TC.floorAt(s, r.ground)); }
     const startMax = fpl.points[1].type === 0 && fpl.points[1].height > 0 && fpl.points[1].height < 9000 ? fpl.points[1].height : 0;
-    const top = Math.max(peak + 800, release ? release.altitude + 400 : 0, startMax + 400, isFinite(floor) ? Math.min(floor + 900, 7000) : 0, low + least + 400), X = d => L + d / along.total * (W - L - R), Y = a => TOP + (1 - a / top) * (H - TOP - B), base = H - B;
+    const auto = Math.max(peak + 800, release ? release.altitude + 400 : 0, startMax + 400, isFinite(floor) ? Math.min(floor + 900, 7000) : 0, low + least + 400, S.seen(rows)), top = own || auto; shown = top;
+    const X = d => L + d / along.total * (W - L - R), Y = a => TOP + (1 - a / top) * (H - TOP - B), base = H - B;
     // grid
     const step = [100, 200, 500, 1000, 2000].find(s => (H - TOP - B) / (top / s) >= 24) || 5000; g.lineWidth = 1; g.textBaseline = 'middle'; g.textAlign = 'right';
     for (let a = 0; a <= top; a += step) { g.strokeStyle = '#2c3038'; g.beginPath(); g.moveTo(L, Y(a) + 0.5); g.lineTo(W - R, Y(a) + 0.5); g.stroke(); g.fillStyle = '#a4a8af'; g.fillText(num(a) + ' m', L - 6, Y(a)); }
@@ -35,7 +39,7 @@
     shapes.sort((p, q) => q.rows.length - p.rows.length);
     for (const { s, rows: q } of shapes) {
       const c = TC.AIR_COLOUR[TC.airKind(s)], x1 = X(q[0].d), x2 = Math.max(x1 + 2, X(q[q.length - 1].d)); g.beginPath(); g.moveTo(x1, Y(TC.floorAt(s, q[0].ground))); for (const r of q) g.lineTo(X(r.d), Y(TC.floorAt(s, r.ground))); g.lineTo(x2, Y(TC.floorAt(s, q[q.length - 1].ground))); g.lineTo(x2, Y(TC.topAt(s, q[q.length - 1].ground))); for (let i = q.length - 1; i >= 0; i--) g.lineTo(X(q[i].d), Y(TC.topAt(s, q[i].ground))); g.closePath();
-      g.globalAlpha = 0.18; g.fillStyle = c; g.fill(); g.globalAlpha = 1; g.strokeStyle = c; g.lineWidth = 1.5; g.setLineDash(TC.airKind(s) === 'e' ? [6, 5] : []); g.stroke(); g.setLineDash([]);
+      g.globalAlpha = s.free ? 0.05 : 0.18; g.fillStyle = c; g.fill(); g.globalAlpha = 1; g.strokeStyle = c; g.lineWidth = 1.5; g.setLineDash({ e: [6, 5], free: [6, 5] }[TC.airKind(s)] || []); g.stroke(); g.setLineDash([]);
     }
     // stretches with too little room
     g.fillStyle = 'rgba(250,178,25,.30)'; let run = null; rows.forEach((r, i) => { if (r.room < least) run = run ?? i; if (run !== null && (r.room >= least || i === rows.length - 1)) { g.fillRect(X(rows[run].d), TOP, Math.max(2, X(r.d) - X(rows[run].d)), base - TOP); run = null; } });

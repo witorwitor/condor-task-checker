@@ -11,7 +11,7 @@
   // Room between the ground and the lowest airspace at a place. Infinity: no airspace above it.
   TC.roomAt = function (air, terrain, x, y) {
     const g = terrain.ground(x, y); let room = Infinity, by = null;
-    for (const a of air) if (TC.covers(a, x, y) && TC.topAt(a, g) > g) { const r = TC.floorAt(a, g) - g; if (r < room) { room = r; by = a; } }
+    for (const a of air) if (TC.covers(a, x, y)) { const r = TC.shutFrom(a, x, y, g) - g; if (r < room) { room = r; by = a; } }
     return { room, by, ground: g };
   };
 
@@ -29,11 +29,18 @@
         for (let k = 0, m = P.length - 1; k < P.length; m = k++) if ((P[k][1] > y) !== (P[m][1] > y)) cut.push((P[m][0] - P[k][0]) * (y - P[k][1]) / (P[m][1] - P[k][1]) + P[k][0]);
         cut.sort((p, q) => p - q);
         for (let k = 0; k + 1 < cut.length; k += 2) for (let i = Math.max(0, Math.ceil((cut[k] - b[0]) / cell - 0.5)), e = Math.min(w - 1, Math.floor((cut[k + 1] - b[0]) / cell - 0.5)); i <= e; i++) {
-          const o = j * w + i; if (TC.topAt(a, ground[o]) > ground[o]) g.room[o] = Math.min(g.room[o], TC.floorAt(a, ground[o]) - ground[o]);
+          const o = j * w + i; g.room[o] = Math.min(g.room[o], TC.shutFrom(a, b[0] + (i + 0.5) * cell, y, ground[o]) - ground[o]);
         }
       }
     }
     return g;
+  };
+  // The patches of airspace down to the ground that a straight line of the task crosses: 1 for each of their cells
+  TC.crossed = function (g, along) {
+    const { w, h, room, cell } = g, out = new Uint8Array(w * h), stack = [], take = o => { if (!out[o] && room[o] < 1) { out[o] = 1; stack.push(o); } };
+    for (const r of along.rows) { const i = Math.floor((r.x - g.x0) / cell), j = Math.floor((r.y - g.y0) / cell); if (i >= 0 && j >= 0 && i < w && j < h) take(j * w + i); }
+    while (stack.length) { const o = stack.pop(), i = o % w; if (i > 0) take(o - 1); if (i < w - 1) take(o + 1); if (o >= w) take(o - w); if (o < w * (h - 1)) take(o + w); }
+    return out;
   };
   // Areas joined together where there is enough room: a number for each cell, 0 where there is not
   TC.areas = function (g, least) {
@@ -61,12 +68,21 @@
       const a = P[i], b = P[i + 1], len = Math.hypot(b.x - a.x, b.y - a.y), n = Math.max(1, Math.round(len / step)), near = air.filter(s => s.box[0] <= Math.max(a.x, b.x) && s.box[2] >= Math.min(a.x, b.x) && s.box[1] <= Math.max(a.y, b.y) && s.box[3] >= Math.min(a.y, b.y));
       for (let k = i ? 1 : 0; k <= n; k++) {
         const x = a.x + (b.x - a.x) * k / n, y = a.y + (b.y - a.y) * k / n, ground = terrain.ground(x, y), over = near.filter(s => TC.covers(s, x, y) && TC.topAt(s, ground) > ground); let room = Infinity, by = null;
-        for (const s of over) { const r = TC.floorAt(s, ground) - ground; if (r < room) { room = r; by = s; } }
+        for (const s of over) { if (s.free) continue; const r = TC.shutFrom(s, x, y, ground) - ground; if (r < room) { room = r; by = s; } }
         out.rows.push({ d: out.total + len * k / n, leg: i, x, y, ground, over, room, by });
       }
       out.total += len; out.marks.push(out.total);
     }
     return out;
+  };
+
+  // Where an active wave airspace opens other airspace: at the release, along the lines and in the sectors -> [[airspace, wave airspace]]
+  TC.waveOpens = function (fpl, air, terrain, along) {
+    const found = new Map(), some = air.filter(a => a.waves && a.waves.length); if (!some.length) return [];
+    const look = (x, y, ground, list) => { for (const a of list) if (TC.covers(a, x, y)) for (const w of TC.openedBy(a, x, y, ground)) found.set(a.index + ' ' + w.index, [a, w]); };
+    for (const r of along.rows) look(r.x, r.y, r.ground, r.over.filter(a => a.waves && a.waves.length));
+    for (let i = 1; i < fpl.count; i++) { const s = TC.sectorOf(fpl, i), n = 12; for (let j = -n; j <= n; j++) for (let k = -n; k <= n; k++) { const x = s.x + s.radius * j / n, y = s.y + s.radius * k / n; if (TC.inSector(s, x, y)) look(x, y, terrain.ground(x, y), some); } }
+    const g = Math.min(...along.rows.map(r => r.ground)), low = TC.lowFirst(g); return [...found.values()].sort((p, q) => low(p[0], q[0]));
   };
 
   // The release: where, how high above the ground, and the weather there
@@ -75,42 +91,70 @@
     const ground = terrain ? terrain.ground(p.x, p.y) : p.z; return { x: p.x, y: p.y, ground, above: fpl.startHeight, altitude: ground + fpl.startHeight, weather: fpl.weather && TC.weatherAt(fpl.weather, p.x, p.y) };
   };
 
+  // Condor allows a release up to 1500 m above the ground. This page never sets more than this; a higher value that is in the task already may stay.
+  TC.MAX_RELEASE = 1400; TC.CONDOR_RELEASE = 1500;
+  // An airstart's height above the ground: 'high' and 'ground' (at or below it) are never saved, 'low' is less than the template wants
+  // In whole metres, as shown: worked out from two altitudes, exactly 1500 m can come out a hair above it.
+  TC.releaseState = (fpl, height, least, above = Math.round(height)) => fpl.startType !== 2 ? (above < least ? 'low' : 'ok') : above > TC.CONDOR_RELEASE ? 'high' : above <= 0 ? 'ground' : above < least ? 'low' : 'ok';
+  // What the template says about a value: true when it fits
+  TC.fits = (rule, v) => !rule || (rule.op === '=' ? v === +rule.value : rule.op === '<' ? v <= +rule.value : v >= +rule.value);
+  // A button for another release height. It says so when the template wants something else.
+  const heightFix = function (fpl, t, r, word, v) {
+    const field = fpl.find('StartHeight')[0], off = !TC.fits(t.rules.find(q => q.key === 'StartHeight'), v); if (!field || v > TC.MAX_RELEASE) return [];
+    return [{ label: `${word} release to ${num(v)} m`, title: `${num(v)} m above the ground, ${num(r.ground + v)} m above sea level` + (off ? '. The template asks for another height' : ''), edits: [{ key: 'StartHeight', section: field.section, value: String(v) }] }];
+  };
+
+  // The same for the maximum start altitude. Only where it settles the matter: within the template, and as high above the ground as wanted. Otherwise `why` says what is in the way.
+  const startFix = function (fpl, t, terrain, word, v) {
+    const s = fpl.points[1], line = fpl.find('TPHeight1')[0], ground = terrain ? terrain.ground(s.x, s.y) : s.z, least = TC.setting(t, 'Check.MinStartHeight'), rule = t.rules.find(q => q.key === 'TPHeight1'); if (!line || s.type === 1) return { fixes: [], why: '' };
+    const why = !TC.fits(rule, v) ? `the template asks for ${{ '=': 'exactly', '<': 'at most', '>': 'at least' }[rule.op]} ${num(rule.value)} m` : v <= s.width ? `the minimum start altitude is ${num(s.width)} m` : v - Math.round(ground) < Math.max(1, least) ? `that is less than ${num(least)} m above the ground at the start` : '';
+    return { why, fixes: why ? [] : [{ label: `${word} start altitude to ${num(v)} m`, title: `Maximum start altitude, ${num(v - ground)} m above the ground at the start`, edits: [{ key: 'TPHeight1', section: line.section, value: String(v) }] }] };
+  };
+
   TC.checkRelease = function (fpl, t, terrain, air) {
     const out = [], group = 'Release and cloud', add = (level, title, text, more) => out.push({ level, group, title, text, ...more }), r = TC.release(fpl, terrain), margin = TC.setting(t, 'Check.CloudMargin');
     if (!r) { add('note', 'Winch launch: release not checked', 'The release height of a winch launch is not in the task file.'); return out; }
-    const at = [r.x, r.y], lowest = TC.setting(t, 'Check.MinReleaseHeight'), rule = t.rules.find(q => q.key === 'StartHeight'), field = fpl.find('StartHeight')[0];
-    // A button for another release height. It says so when the template wants something else.
-    const height = (word, v) => {
-      const off = rule && (rule.op === '=' ? v !== +rule.value : rule.op === '<' ? v > +rule.value : v < +rule.value);
-      return field ? [{ label: `${word} release to ${num(v)} m`, title: `${num(v)} m above the ground, ${num(r.ground + v)} m above sea level` + (off ? '. The template asks for another height' : ''), edits: [{ key: 'StartHeight', section: field.section, value: String(v) }] }] : [];
-    };
-    if (r.above < lowest) add('warn', 'Release is too low', `${num(r.above)} m above the ground. Wanted: at least ${num(lowest)} m.${r.weather && !r.weather.blue && r.ground + lowest > r.weather.base - margin ? ` At ${num(lowest)} m it would be too close to the clouds, so it also needs a weather zone with higher clouds.` : ''}`, { at, fixes: height('Raise', lowest) });
+    const at = [r.x, r.y], lowest = TC.setting(t, 'Check.MinReleaseHeight');
+    const height = (word, v) => heightFix(fpl, t, r, word, v);
+    const state = TC.releaseState(fpl, r.above, lowest), wanted = fpl.points[1].height + TC.setting(t, 'Check.ReleaseAboveStart');
+    if (state === 'high') add('error', 'Release is too high above the ground', `${num(r.above)} m above the ground. Condor allows ${num(TC.CONDOR_RELEASE)} m.` + (fpl.points[1].type !== 1 && fpl.points[1].height < 10000 && r.ground + TC.MAX_RELEASE < wanted ? ` At ${num(TC.MAX_RELEASE)} m here it would be ${num(Math.abs(r.ground + TC.MAX_RELEASE - fpl.points[1].height))} m ${r.ground + TC.MAX_RELEASE < fpl.points[1].height ? 'below' : 'above'} the maximum start altitude, and at least ${num(TC.setting(t, 'Check.ReleaseAboveStart'))} m above is wanted. Higher ground is better.` : ''), { at, fixes: height('Lower', TC.MAX_RELEASE) });
+    else if (state === 'ground') add('error', 'Release is below the ground', `The ground here is at ${num(r.ground)} m, and the release at ${num(r.altitude)} m.`, { at, fixes: height('Raise', lowest) });
+    else if (state === 'low') add('warn', 'Release is too low', `${num(r.above)} m above the ground. Wanted: at least ${num(lowest)} m.${r.weather && !r.weather.blue && r.ground + lowest > r.weather.base - margin ? ` At ${num(lowest)} m it would be too close to the clouds, so it also needs a weather zone with higher clouds.` : ''}`, { at, fixes: height('Raise', lowest) });
     else add('ok', 'Release is high enough', `${num(r.above)} m above the ground.`, { at });
     if (air && terrain) {
-      const far = TC.setting(t, 'Check.ReleaseDistance') * 1000, high = TC.setting(t, 'Check.ReleaseHeight'), inside = [], near = [];
+      const far = TC.setting(t, 'Check.ReleaseDistance') * 1000, high = TC.setting(t, 'Check.ReleaseHeight'), inside = [], near = [], opened = [];
+      const close = (a, x, y) => TC.closedAt(a, x, y, terrain.ground(x, y)).some(([lo, hi]) => lo <= r.altitude + high && hi >= r.altitude - high);
       for (const a of air) {
         const d = TC.covers(a, r.x, r.y) ? 0 : TC.nearest(a.points, r.x, r.y), away = d ? d.d : 0; if (away > far) continue;
+        if (a.waves && a.waves.length) {      // a wave airspace may open only a part of it, so look all around the release
+          if (!d) { const shut = TC.closedAt(a, r.x, r.y, r.ground); if (shut.some(([lo, hi]) => r.altitude >= lo && r.altitude < hi)) { inside.push({ a, away }); continue; } const by = TC.openedBy(a, r.x, r.y, r.ground).filter(w => r.altitude >= TC.floorAt(w, r.ground) && r.altitude < TC.topAt(w, r.ground)); if (by.length && r.altitude >= TC.floorAt(a, r.ground) && r.altitude < TC.topAt(a, r.ground)) opened.push([a, by[0]]); }
+          let least = Infinity; for (let i = -24; i <= 24; i++) for (let j = -24; j <= 24; j++) { const m = Math.hypot(i, j) * far / 24, x = r.x + i * far / 24, y = r.y + j * far / 24; if (m <= far && m < least && TC.covers(a, x, y) && close(a, x, y)) least = m; }
+          if (d && away < least && close(a, d.x, d.y)) least = away; if (least < Infinity) near.push({ a, away: least }); continue;
+        }
         const g = d ? terrain.ground(d.x, d.y) : r.ground, low = TC.floorAt(a, g), top = TC.topAt(a, g); if (top <= g) continue;
         if (!d && r.altitude >= low && r.altitude < top) inside.push({ a, away }); else if (low <= r.altitude + high && top >= r.altitude - high) near.push({ a, away });
       }
       const line = ({ a, away }) => `${a.name || a.cls} (${a.cls}), ${TC.levelText(a.low)} to ${TC.levelText(a.high)}${away ? `, ${km(away)} km away` : ', above or below the release'}`;
       const off = list => { const can = list.filter(q => !q.a.penalty), one = (l, label) => ({ label, title: 'Disables it in this task, everywhere on the map', change: f => f.disable(l.map(q => q.a.index)) }); return [...can.map(q => one([q], `Disable ${q.a.name || q.a.cls}`)), ...(can.length > 1 ? [one(can, `Disable all ${can.length}`)] : [])]; };
       const how = list => (list.some(q => q.a.penalty) ? ' A penalty zone can only be changed in Condor.' : '') + (list.some(q => !q.a.penalty) ? ' Disabling airspace counts for the whole task.' : '');
-      near.sort((p, q) => p.away - q.away);
+      const low = TC.lowFirst(r.ground); near.sort((p, q) => low(p.a, q.a)); inside.sort((p, q) => low(p.a, q.a)); opened.sort((p, q) => low(p[0], q[0]));
       if (inside.length) add('error', 'Release is inside airspace', `The release is at ${num(r.altitude)} m.${how(inside)}`, { at, list: inside.map(q => line(q).replace(', above or below the release', '')), fixes: off(inside) });
       if (near.length) add('warn', 'Airspace close to the release', `Within ${km(far)} km, at or near the release height of ${num(r.altitude)} m.${how(near)}`, { at, list: near.map(line), fixes: off(near) });
+      if (opened.length) add('note', 'Release is in airspace opened by wave airspace', `The release is at ${num(r.altitude)} m. Gliders may fly there because the wave airspace is active.`, { at, list: opened.map(([a, w]) => `${a.name || a.cls} (${a.cls}), by ${w.name || w.cls} (${w.cls})`) });
       if (!inside.length && !near.length) add('ok', 'Release is clear of airspace', `Released at ${num(r.altitude)} m: ${num(r.above)} m above ground of ${num(r.ground)} m. No airspace near that height within ${km(far)} km.`, { at });
     }
     if (!r.weather) { add('note', 'Cloud base not checked', 'No weather was found in this task.'); return out; }
-    const w = r.weather, room = base => base - margin - r.ground, lower = base => { const v = Math.max(lowest, Math.floor(room(base) / 50) * 50); return v <= room(base) && v < r.above ? height('Lower', v) : []; };
-    const sectors = Array.from({ length: fpl.last }, (_, i) => TC.sectorOf(fpl, i + 1)), z = TC.releaseZone(fpl.weather, r.x, r.y, r.altitude + margin, sectors, fpl.startType === 2 ? sectors.slice(0, 1) : []);
-    const lift = () => typeof z === 'object' ? [{ label: `Add weather zone with cloud base ${num(TC.cloudOf(z).base)} m`, title: `${+km(z.points[2][0] - z.points[0][0])} by ${+km(z.points[2][0] - z.points[0][0])} km around the release, ${z.temp} °C, dew point ${z.dew} °C. Moderate thermals with low variation, slight turbulence, no cloud base variation, wind as in the base weather`, change: f => f.addZone(z) }] : [];
-    const released = `Released at ${num(r.altitude)} m: ground ${num(r.ground)} m plus ${num(r.above)} m`, where = w.parts.length > 1 ? `average of the zones ${w.name}` : w.name === 'Base' ? 'base weather' : `weather zone ${w.name}`;
+    const w = r.weather, room = base => base - margin - r.ground, lower = base => { const v = Math.max(lowest, Math.min(TC.MAX_RELEASE, Math.floor(room(base) / 50) * 50)); return v <= room(base) && v < r.above ? height('Lower', v) : []; };
+    const sectors = Array.from({ length: fpl.last }, (_, i) => TC.sectorOf(fpl, i + 1)), mine = TC.releaseOwn(fpl), z = TC.releaseZone({ base: fpl.weather.base, zones: fpl.weather.zones.filter(q => !mine.includes(q)) }, r.x, r.y, r.altitude + margin, sectors, fpl.startType === 2 ? sectors.slice(0, 1) : []);
+    const lift = () => typeof z === 'object' ? [{ label: `${mine.length ? 'Replace release weather zone, new' : 'Add weather zone with'} cloud base ${num(TC.cloudOf(z).base)} m`, title: `${+km(z.points[2][0] - z.points[0][0])} by ${+km(z.points[2][0] - z.points[0][0])} km around the release, ${z.temp} °C, dew point ${z.dew} °C. Moderate thermals with low variation, slight turbulence, no cloud base variation, wind as in the base weather`, change: f => { for (const q of [...mine].reverse()) f.removeZone(q.index); f.addZone(z); } }] : [];
+    const gap = Math.round(w.base) - Math.round(r.altitude), heights = `Release ${num(r.altitude)} m, cloud base ${num(w.base)} m.`, where = w.parts.length > 1 ? `average of the zones ${w.name}` : w.name === 'Base' ? 'base weather' : `weather zone ${w.name}`, field = fpl.weather.field, from = field ? ` Condor counts it from ${field.name} airfield (${num(field.elevation)} m), so it shows about ${num(w.base - field.elevation)} m agl.` : '';
+    const more = `The release is ${num(r.above)} m above the ground, which is at ${num(r.ground)} m. The cloud base comes from the ${where}.${from}`;
+    if (!field) add('note', 'Cloud base may be higher than shown', `Condor counts cloud base from the nearest airfield, but the landscape's airfields (${fpl.landscape}.apt) were not found. Here it is counted from sea level.`);
     if (w.blue) add('ok', 'Blue thermals at the release', `The inversion (${num(w.inversion)} m) is below cloud base (${num(w.base)} m), so there are no clouds (${where}).`, { at });
     else if (r.altitude > w.base - margin) {
       const fixes = [...lower(w.base), ...lift()], down = lower(w.base).length, tail = (down ? '' : ` It cannot be lowered enough: at least ${num(lowest)} m above the ground is wanted.`) + (typeof z === 'object' ? '' : ` A weather zone cannot be added: ${z}.`);
-      add(r.altitude >= w.base ? 'error' : 'warn', r.altitude >= w.base ? 'Release is potentially in cloud' : 'Release is close to cloud base', `${released}, cloud base at about ${num(w.base)} m (${where}). At least ${num(margin)} m below cloud is wanted.${tail}`, { at, fixes });
-    } else add('ok', 'Release is below cloud', `${released}, cloud base at about ${num(w.base)} m (${where}).`, { at });
+      add(r.altitude >= w.base ? 'error' : 'warn', gap < 0 ? `Release is potentially in cloud, ${num(-gap)} m above the cloud base` : gap ? `Release is only ${num(gap)} m below the cloud base` : 'Release is right at the cloud base', `${heights} At least ${num(margin)} m below is wanted.${tail}`, { at, fixes, more, same: r.altitude >= w.base ? 'in cloud' : 'near cloud' });
+    } else add('ok', `Release is ${num(gap)} m below the cloud base`, heights, { at, more });
     if (w.parts.length > 1) { const low = w.parts.filter(p => !p.blue && r.altitude > p.base - margin).sort((a, b) => a.base - b.base)[0]; if (low && (w.blue || r.altitude <= w.base - margin)) add('note', 'One of the overlapping zones has lower clouds', `On its own, ${low.name} has a cloud base of about ${num(low.base)} m. The average is fine, but some clouds may be lower.`, { at, fixes: lower(low.base) }); }
     if (fpl.num('RandomizeWeatherOnEachFlight', undefined, 0) === 1) add('note', 'The weather changes on each flight', 'Condor will vary the weather, so the cloud base can differ from the one worked out here.');
     return out;
@@ -120,7 +164,7 @@
     const out = [], group = 'Airspace', least = TC.setting(t, 'Check.MinRoom'), add = (level, title, text, more) => out.push({ level, group, title, text, ...more });
     const area = TC.areas(grid, least), sect = fpl.points.map((_, i) => i ? TC.sectorOf(fpl, i) : null), S = sect.map(s => s && TC.sectorAreas(grid, area, s)), legBad = new Set(), at = i => [fpl.points[i].x, fpl.points[i].y];
     const meet = (a, b) => new Set([...a].filter(n => b.has(n)));
-    const name = r => r.by ? `${r.by.name || r.by.cls} (${r.by.cls}, from ${TC.levelText(r.by.low)})` : '';
+    const name = r => r.by ? `${r.by.name || r.by.cls} (${r.by.cls}, ${r.ground + r.room > TC.floorAt(r.by, r.ground) + 5 ? `opened by wave airspace up to ${num(r.ground + r.room)} m` : `from ${TC.levelText(r.by.low)}`})` : '';
     // Take-off to start
     const p0 = fpl.points[0], r0 = TC.roomAt(air, terrain, p0.x, p0.y), first = TC.sectorAreas(grid, area, { x: p0.x, y: p0.y, radius: 1, half: Math.PI }).set;
     if (r0.room < least) add('warn', `${short(fpl, 0)}: only ${num(r0.room)} m of room`, `Between ground and ${name(r0)}. Wanted: ${num(least)} m.`, { at: at(0) });
@@ -150,23 +194,42 @@
     return out;
   };
 
+  // The maximum start altitude above the ground at the start point. Without a maximum there is nothing to check.
+  TC.checkStart = function (fpl, t, terrain) {
+    const s = fpl.points[1], least = TC.setting(t, 'Check.MinStartHeight'); if (!(least > 0) || s.type === 1 || s.height >= 10000 || !fpl.find('TPHeight1').length) return [];
+    const ground = terrain ? terrain.ground(s.x, s.y) : s.z, above = Math.round(s.height) - Math.round(ground), low = above < least, facts = `Maximum start altitude ${num(s.height)} m, ground at the start ${num(ground)} m.`, up = low ? startFix(fpl, t, terrain, 'Raise', Math.ceil((Math.round(ground) + least) / 10) * 10) : { fixes: [] };
+    return [{ level: low ? 'warn' : 'ok', group: 'Start', title: !low ? `Start is up to ${num(above)} m above the ground` : above > 0 ? `Task start is low, only ${num(above)} m above the ground` : `Task start is ${above ? `${num(-above)} m below` : 'at'} the ground`, same: 'low start',
+      text: low ? `${facts} Wanted: at least ${num(least)} m above the ground, so ${num(ground + least)} m or more.${up.why ? ` But ${up.why}.` : ''}` : facts, fixes: up.fixes, at: [s.x, s.y] }];
+  };
+
   // Where an airstart releases, compared with the start
   TC.checkAirstart = function (fpl, t, terrain) {
     const out = [], group = 'Release and start'; if (fpl.startType !== 2) return out;
-    const add = (level, title, text) => out.push({ level, group, title, text, at: [a.x, a.y] }), [a, b, c] = fpl.points, on = k => TC.setting(t, k) !== 0;
+    const add = (level, title, text, fixes) => out.push({ level, group, title, text, at: [a.x, a.y], fixes }), [a, b, c] = fpl.points, on = k => TC.setting(t, k) !== 0, drag = terrain ? ' You can drag the release on the map.' : '';
     if (on('Check.ReleaseBehindStart') && c) {
       const same = (a.x - b.x) * (c.x - b.x) + (a.y - b.y) * (c.y - b.y) > 0;
-      add(same ? 'warn' : 'ok', same ? 'Release is on the side of the first leg' : 'Release is behind the start line', same ? 'Pilots could fly through the release area, and its weather zone, during the task. Move the release to the other side of the start line.' : 'It is on the other side of the start line than the first leg.');
+      add(same ? 'warn' : 'ok', same ? 'Release is on the side of the first leg' : 'Release is behind the start line', same ? 'Pilots could fly through the release area, and its weather zone, during the task. Move the release to the other side of the start line.' + drag : 'It is on the other side of the start line than the first leg.');
     }
     const d = Math.hypot(a.x - b.x, a.y - b.y) / 1000, low = TC.setting(t, 'Check.ReleaseMin'), high = TC.setting(t, 'Check.ReleaseMax');
-    add(d < low || d > high ? 'warn' : 'ok', d < low ? 'Release is too close to the start' : d > high ? 'Release is too far from the start' : 'Release is a good distance from the start', `${d.toFixed(1)} km. Wanted: ${low} to ${high} km.`);
+    add(d < low || d > high ? 'warn' : 'ok', d < low ? 'Release is too close to the start' : d > high ? 'Release is too far from the start' : 'Release is a good distance from the start', `${d.toFixed(1)} km. Wanted: ${low} to ${high} km.${d < low || d > high ? drag : ''}`);
+    // High enough to glide to the start. Both heights are above sea level.
+    const above = TC.setting(t, 'Check.ReleaseAboveStart');
+    if (b.type === 1 || b.height >= 10000) add('note', 'Release not compared with the start altitude', b.type === 1 ? 'The start is a window, which has no maximum start altitude.' : 'This task has no maximum start altitude.');
+    else {
+      const r = TC.release(fpl, terrain), more = r.altitude - b.height, need = Math.max(TC.setting(t, 'Check.MinReleaseHeight'), Math.ceil((b.height + above - r.ground) / 10) * 10), w = r.weather, down = Math.floor((Math.round(r.altitude) - above) / 10) * 10, lower = startFix(fpl, t, terrain, 'Lower', down);
+      const facts = `Released at ${num(r.altitude)} m, ${num(Math.abs(more))} m ${more < 0 ? 'below' : 'above'} the maximum start altitude of ${num(b.height)} m.`;
+      if (more >= above) add('ok', 'Release is high enough above the start altitude', facts);
+      else add('warn', 'Release is too low for the start altitude', `${facts} Wanted: at least ${num(above)} m above.` + (need > TC.MAX_RELEASE ? ` That takes ${num(need)} m above the ground here, and this page sets no more than ${num(TC.MAX_RELEASE)} m. Move the release to higher ground, or lower the maximum start altitude.${drag}`
+        : w && !w.blue && r.ground + need > w.base - TC.setting(t, 'Check.CloudMargin') ? ' Raising it brings it too close to the clouds here, so it also needs a weather zone with higher clouds, or a lower maximum start altitude.' : '') + (lower.why ? ` The start altitude cannot be lowered to ${num(down)} m instead: ${lower.why}.` : ''), [...heightFix(fpl, t, r, 'Raise', need), ...lower.fixes]);
+    }
     // The release's own zone: one that the release needs to be out of cloud
     const w = fpl.weather, r = TC.release(fpl, terrain), margin = TC.setting(t, 'Check.CloudMargin');
     if (on('Check.ReleaseZoneOffStart') && w) {
       const s = TC.sectorOf(fpl, 1), time = 3600 * (fpl.num('StartTimeWindow', undefined, 0) + fpl.num('RaceStartDelay', undefined, 0) + 0.5), high = x => !x.blue && r.altitude <= x.base - margin;
       const own = w.zones.filter(z => TC.zoneWeight(z, a.x, a.y) > 0 && TC.cloudOf(z).base > TC.cloudOf(w.base).base && !high(TC.weatherAt({ base: w.base, zones: w.zones.filter(q => q !== z) }, a.x, a.y)) && !TC.weatherAt({ base: w.base, zones: w.zones.filter(q => q !== z) }, a.x, a.y).blue);
+      for (const z of TC.releaseOwn(fpl)) if (!own.includes(z)) own.push(z);
       const over = own.filter(z => TC.zoneTouches(z, s, time));
-      if (over.length) add('warn', 'Release weather zone reaches the start sector', `Weather zone ${over.map(z => z.name).join(', ')}, border included, touches the start sector, so pilots could use its higher clouds before the start. Make it smaller or move the release further away.`);
+      if (over.length) add('warn', 'Release weather zone reaches the start sector', `Weather zone ${over.map(z => z.name).join(', ')}, border included, touches the start sector, so pilots could use its higher clouds before the start. Move the release further away, or remove the zone.${drag}`);
       else if (own.length) add('ok', 'Release weather zone is clear of the start sector', `Weather zone ${own.map(z => z.name).join(', ')}, border included.`);
     }
     return out;
@@ -197,11 +260,40 @@
     return out;
   };
 
+  // The minimum finish altitude, counted from the ground at the finish point. Below the ground is fine.
+  TC.finishHeight = function (fpl, terrain) {
+    const p = fpl.points[fpl.last], over = Math.round(p.width - (terrain ? terrain.ground(p.x, p.y) : p.z)); return `${num(Math.abs(over))} m ${over < 0 ? 'below' : 'above'} ground`;
+  };
+
+  // The maximum start altitude, counted from the ground at the start point. The check is TC.checkStart; there is no greatest value.
+  TC.startHeight = function (fpl, terrain) {
+    const p = fpl.points[1], over = Math.round(p.height) - Math.round(terrain ? terrain.ground(p.x, p.y) : p.z); return `${num(Math.abs(over))} m ${over < 0 ? 'below' : 'above'} ground`;
+  };
+
+  // The heights that can be typed in on the page: {key, label, hint, value, wrong(v) -> why it cannot be, or null}
+  TC.heights = function (fpl, t, terrain) {
+    const out = [], r = TC.release(fpl, terrain), start = fpl.points[1], rule = key => t.rules.find(q => q.key === key), word = q => ({ '=': 'exactly', '<': 'at most', '>': 'at least' }[q.op] + ` ${num(q.value)} m`), whole = v => Number.isInteger(v) ? null : 'Use a whole number of metres.';
+    const byRule = (key, v) => TC.fits(rule(key), v) ? null : `The template asks for ${word(rule(key))}.`, least = TC.setting(t, 'Check.MinReleaseHeight');
+    if (r && fpl.find('StartHeight').length) out.push({ key: 'StartHeight', label: 'Release height above ground (m)', value: r.above, hint: `Now released at ${num(r.altitude)} m above sea level`, wrong: v => whole(v) || (v > TC.MAX_RELEASE ? `This page sets no more than ${num(TC.MAX_RELEASE)} m above the ground.` : v < least ? `At least ${num(least)} m above the ground is wanted.` : byRule('StartHeight', v)) });
+    if (start.type !== 1 && fpl.find('TPHeight1').length) { const low = Math.max(start.width, terrain ? terrain.ground(start.x, start.y) : start.z); out.push({ key: 'TPHeight1', label: 'Maximum start altitude (m)', value: start.height, hint: `Above sea level, ${TC.startHeight(fpl, terrain)}`, wrong: v => whole(v) || (v <= low ? `It has to be above ${num(low)} m, the ${start.width >= low ? 'minimum start altitude' : 'ground at the start'}.` : v > 10000 ? 'At most 10 000 m.' : byRule('TPHeight1', v)) }); }
+    // The finish may be as low as wanted, below the ground too, and the template does not hold it back: its own check reports a difference
+    const end = fpl.points[fpl.last], key = 'TPWidth' + fpl.last; if (end.type !== 1 && fpl.find(key).length) out.push({ key, label: 'Minimum finish altitude (m)', value: end.width, hint: 'Above sea level' + (end.width > 0 ? `, ${TC.finishHeight(fpl, terrain)}` : ', 0 for none'), wrong: v => whole(v) || (v < 0 ? 'Use 0 or more.' : v > end.height ? `The maximum finish altitude is ${num(end.height)} m.` : null) });
+    return out;
+  };
+
+  // The task's weather zones, each with a button to take it out
+  TC.listZones = function (fpl) {
+    const zones = fpl.weather ? fpl.weather.zones : []; if (!zones.length) return [];
+    return [{ level: 'note', group: 'Weather', title: `${zones.length} weather ${zones.length === 1 ? 'zone' : 'zones'} in this task`, text: 'Besides the base weather, which always stays.', fixes: zones.map(z => ({ label: `Remove ${z.name}`, title: 'The task file waits for your approval', change: f => f.removeZone(z.index) })) }];
+  };
+
   TC.checkTemplate = function (fpl, t) {
     const { wrong, missing, checked } = TC.compare(t, fpl), out = [];
     for (const w of wrong) {
       const d = TC.describe(w.key, fpl.last), s = /^WeatherZone/.test(w.section) ? ` (${fpl.get('Name', w.section) || w.section})` : '';
-      out.push({ level: 'error', group: 'Template', title: (/^TP/.test(w.key) && d.group !== 'Single turnpoints' ? d.group + ': ' : '') + d.label + s, now: TC.show(d, w.value), wanted: { '=': '', '<': 'at most ', '>': 'at least ' }[w.rule.op] + TC.show(d, w.wanted), key: w.key, edits: [{ key: w.key, section: w.section, value: w.wanted }], fixLabel: 'Fix' });
+      if (w.rule.op === 'season') { out.push({ level: 'warn', group: 'Template', title: d.label, now: `${TC.show(d, w.value)} (${TC.seasonOf(+w.value, fpl.south)})`, wanted: `${w.rule.value} (${TC.seasonMonths(w.rule.value, fpl.south)})`, key: w.key, text: `The button sets ${TC.show(d, w.wanted)}.${fpl.south === undefined ? ' Counted as north of the equator, because the landscape is not open.' : fpl.south ? ' This landscape is south of the equator.' : ''}`, edits: [{ key: w.key, section: w.section, value: w.wanted }], fixLabel: 'Fix' }); continue; }
+      const high = w.key === 'StartHeight' && +w.wanted > TC.MAX_RELEASE;
+      out.push({ level: 'error', group: 'Template', title: (/^TP/.test(w.key) && d.group !== 'Single turnpoints' ? d.group + ': ' : '') + d.label + s, now: TC.show(d, w.value), wanted: { '=': '', '<': 'at most ', '>': 'at least ' }[w.rule.op] + TC.show(d, w.wanted), key: w.key, ...(high ? { text: `This page sets no release height above ${num(TC.MAX_RELEASE)} m, so this can only be changed in Condor.` } : { edits: [{ key: w.key, section: w.section, value: w.wanted }], fixLabel: 'Fix' }) });
     }
     if (missing.length) out.push({ level: 'note', group: 'Template', title: `${missing.length} ${missing.length === 1 ? 'setting is' : 'settings are'} not in this task`, text: missing.map(k => TC.describe(k, fpl.last).label + ' (' + k + ')').slice(0, 8).join(', ') + (missing.length > 8 ? ' and more' : '') });
     if (!wrong.length) out.push({ level: 'ok', group: 'Template', title: 'All settings match the template', text: `${checked} settings checked.` });
