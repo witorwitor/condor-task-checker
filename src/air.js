@@ -58,8 +58,11 @@
   };
   // An active wave airspace opens any other airspace where the two overlap, in area and in height, but no penalty zone.
   // Marks what is allowed (free), and gives every other airspace the wave airspaces that may open it. Returns the airspace that is still to stay out of.
-  TC.sortAir = function (t, air) {
-    const allowed = TC.isAllowed(t); for (const a of air) a.free = allowed(a); const wave = air.filter(a => a.free && WAVE.test(a.cls));
+  // `off`: it costs nothing in this task. Condor takes points for entering airspace, and for a penalty zone both for entering and for every minute inside (manual, Penalty zone entrance).
+  TC.freeAirspace = fpl => fpl.num('PenaltyAirspaceEnterance') === 0;
+  TC.freeZone = z => z.entry === 0 && !(z.minute > 0);
+  TC.sortAir = function (t, air, fpl) {
+    const allowed = TC.isAllowed(t), none = !!fpl && TC.freeAirspace(fpl); for (const a of air) { a.off = a.penalty ? !!a.none : none; a.free = a.off || allowed(a); } const wave = air.filter(a => a.free && WAVE.test(a.cls));
     for (const a of air) a.waves = a.free || a.penalty ? [] : wave.filter(w => w.box[0] <= a.box[2] && w.box[2] >= a.box[0] && w.box[1] <= a.box[3] && w.box[3] >= a.box[1]);
     return air.filter(a => !a.free);
   };
@@ -74,9 +77,9 @@
   // The lowest closed height at a place inside it. Infinity: nothing is closed.
   TC.shutFrom = (a, x, y, ground) => { if (!a.waves || !a.waves.length) return TC.topAt(a, ground) > ground ? TC.floorAt(a, ground) : Infinity; const c = TC.closedAt(a, x, y, ground); return c.length ? c[0][0] : Infinity; };
   // Like Condor: C and D blue, what is allowed (free: W, E, G) green, everything else red
-  TC.airKind = a => a.free ? 'free' : /^(C|D|CTR|CTA|TMA)$/i.test(a.cls) ? 'cd' : /^E$/i.test(a.cls) ? 'e' : 'other';
+  TC.airKind = a => a.free && !a.off ? 'free' : /^(C|D|CTR|CTA|TMA)$/i.test(a.cls) ? 'cd' : /^E$/i.test(a.cls) ? 'e' : 'other';
   TC.levelText = l => l.agl ? (l.v < 1 ? T('ground') : T`${Math.round(l.v)} m above ground`) : Math.round(l.v) + ' m';
-  TC.penaltyAsAir = z => ({ index: -1, cls: 'Penalty zone', name: z.name, low: { v: z.base, agl: z.base <= 0 }, high: { v: z.top, agl: false }, points: z.points, box: TC.bounds(z.points), penalty: true });
+  TC.penaltyAsAir = z => ({ index: -1, cls: 'Penalty zone', name: z.name, low: { v: z.base, agl: z.base <= 0 }, high: { v: z.top, agl: false }, points: z.points, box: TC.bounds(z.points), penalty: true, zone: z.index, none: TC.freeZone(z) });
   TC.floorAt = (a, ground) => a.low.agl ? ground + a.low.v : Math.max(a.low.v, ground);
   TC.topAt = (a, ground) => a.high.agl ? ground + a.high.v : a.high.v;
   // For every list of airspaces: the one nearest to the ground first

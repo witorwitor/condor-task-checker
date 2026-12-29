@@ -44,7 +44,7 @@
     const all = hits.length === paths.length, first = hits.reduce((a, b) => b.hit.distance < a.hit.distance ? b : a), place = q => T`Runway ${three(q.heading)}°: after ${km(q.hit.distance)} km the tow plane is at ${num(q.hit.altitude)} m, the ground at ${num(q.hit.ground)} m.`;
     return [{ level: all ? 'error' : 'warn', group, title: T`Tow plane may hit terrain ${km(first.hit.distance)} km after take-off${all ? '' : T` on runway ${three(first.heading)}°`}`, same: 'tow plane',
       text: all ? T('The task needs to be changed in Condor, or converted to an airstart.') : T('The other runway direction is clear. If Condor uses this one, the task needs to be changed in Condor, or converted to an airstart.'), list: hits.map(place), more: how, at: [first.hit.x, first.hit.y], paths: hits,
-      fixes: [{ label: T('Convert to airstart'), title: T('Puts the release in the air behind the start line, where it passes the release checks best. You can drag it afterwards'), change: f => TC.toAirstart(f, fpl, t, terrain, air) }] }];
+      fixes: [{ label: T('Convert to airstart'), done: T('Converted to airstart'), title: T('Puts the release in the air behind the start line, where it passes the release checks best. You can drag it afterwards'), change: f => TC.toAirstart(f, fpl, t, terrain, air) }] }];
   };
 
   // Turns the task into an airstart: the release goes where the page's own checks have the least to say about it

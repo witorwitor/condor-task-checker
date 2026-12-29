@@ -3,6 +3,7 @@
 # Extra checks of the task checker. These are not in the FPL file.
 Check.AllowedClasses=W, GSEC, E, G
 Check.MinStartHeight=1500
+Check.StartBelowCloud=200
 Check.MinFinishHeight=300
 Check.MinReleaseHeight=200
 Check.ReleaseDistance=3
@@ -13,6 +14,7 @@ Check.ReleaseMax=20
 Check.ReleaseAboveStart=500
 Check.ReleaseZoneOffStart=1
 Check.MinRoom=1000
+Check.MinRoomAbove=1000
 Check.CloudMargin=200
 Check.MaxOverdevelopment=0
 Check.SlowSpeed=80
