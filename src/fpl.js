@@ -84,7 +84,7 @@
       for (let z = 0; z < this.num('PZCount', 'Task', 0); z++) {
         const pts = []; for (let k = 0; k < 4; k++) pts.push([this.num(`PZPos${k}X${z}`, 'Task'), this.num(`PZPos${k}Y${z}`, 'Task')]);
         const base = this.num('PZBase' + z, 'Task'), top = this.num('PZTop' + z, 'Task');
-        if (pts.flat().every(isFinite) && isFinite(base) && isFinite(top)) this.penalty.push({ name: 'Penalty zone ' + (z + 1), points: pts, base, top }); else this.penaltyBad++;
+        if (pts.flat().every(isFinite) && isFinite(base) && isFinite(top)) this.penalty.push({ name: 'Penalty zone ' + (z + 1), points: pts, base, top, index: z, entry: this.num('PenaltyPenaltyZoneEnterance'), minute: this.num('PZPenaltyTimeFactor' + z, 'Task') }); else this.penaltyBad++;
       }
       this.weather = TC.readWeather(this);
       this.startType = this.num('StartType', undefined, 0); this.startHeight = this.num('StartHeight', undefined, 0); this.aat = this.num('AAT', undefined, 0) === 1;

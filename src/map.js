@@ -27,19 +27,19 @@
     const size = a => (a.box[2] - a.box[0]) * (a.box[3] - a.box[1]);
     for (const a of [...air].sort((p, q) => size(q) - size(p))) {
       if (!a.points.length || (!a.low.agl && a.low.v >= below)) continue; const c = COLOUR[TC.airKind(a)], ground = a.low.agl && a.low.v < 1;
-      L.polygon(LL(a.points), { color: c, weight: a.penalty ? 3 : 1.5, dashArray: { e: '6 5', free: '6 5' }[TC.airKind(a)] || null, fillOpacity: a.free ? 0 : ground ? 0.22 : 0.05, opacity: 0.9 }).bindPopup(() => card(a.name || T('No name'), T('Class: ') + a.cls + (a.type && a.type !== a.cls ? T(', type: ') + a.type : ''), T('From ') + TC.levelText(a.low) + T(' to ') + TC.levelText(a.high), a.free && T('Gliders may fly here, so it is not checked'))).addTo(layers.air);
+      L.polygon(LL(a.points), { color: c, weight: a.penalty ? 3 : 1.5, dashArray: a.off ? '3 7' : { e: '6 5', free: '6 5' }[TC.airKind(a)] || null, fillOpacity: a.free ? 0 : ground ? 0.22 : 0.05, opacity: a.off ? 0.5 : 0.9 }).bindPopup(() => card(a.name || T('No name'), T('Class: ') + a.cls + (a.type && a.type !== a.cls ? T(', type: ') + a.type : ''), T('From ') + TC.levelText(a.low) + T(' to ') + TC.levelText(a.high), a.off ? T('No penalty in this task, so it is not checked') : a.free && T('Gliders may fly here, so it is not checked'))).addTo(layers.air);
     }
   };
-  // Shades every place with less room than wanted: yellow, or red where the task runs through airspace that reaches the ground
-  M.room = function (grid, least, along) {
+  // Shades every place that cannot be passed with enough room below or above airspace: yellow, or red where the task runs through airspace that reaches the ground
+  M.room = function (grid, along) {
     layers.room.clearLayers(); if (!grid) return;
-    const red = along ? TC.crossed(grid, along) : null, { x0, y0, cell, w, h, room } = grid, c = LL([[x0, y0], [x0 + w * cell, y0], [x0, y0 + h * cell], [x0 + w * cell, y0 + h * cell]]);
+    const red = along ? TC.crossed(grid, along) : null, { x0, y0, cell, w, h, open } = grid, c = LL([[x0, y0], [x0 + w * cell, y0], [x0, y0 + h * cell], [x0 + w * cell, y0 + h * cell]]);
     const south = Math.min(...c.map(p => p[0])), north = Math.max(...c.map(p => p[0])), west = Math.min(...c.map(p => p[1])), east = Math.max(...c.map(p => p[1]));
     const merc = lat => Math.asinh(Math.tan(lat * Math.PI / 180)), back = m => Math.atan(Math.sinh(m)) * 180 / Math.PI, W = 900, H = Math.max(50, Math.min(1400, Math.round(W * (merc(north) - merc(south)) / ((east - west) * Math.PI / 180))));
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), im = g.createImageData(W, H); let any = false;
     for (let j = 0; j < H; j++) { const lat = back(merc(north) + (merc(south) - merc(north)) * (j + 0.5) / H);
       for (let i = 0; i < W; i++) { const [x, y] = TC.fromLatLon(project, lat, west + (east - west) * (i + 0.5) / W), a = Math.floor((x - x0) / cell), b = Math.floor((y - y0) / cell);
-        if (a < 0 || b < 0 || a >= w || b >= h || room[b * w + a] >= least) continue; const o = 4 * (j * W + i); any = true; const [r, n, l] = red && red[b * w + a] ? [214, 28, 44] : [245, 196, 0]; im.data[o] = r; im.data[o + 1] = n; im.data[o + 2] = l; im.data[o + 3] = 155; } }
+        if (a < 0 || b < 0 || a >= w || b >= h || open[b * w + a]) continue; const o = 4 * (j * W + i); any = true; const [r, n, l] = red && red[b * w + a] ? [214, 28, 44] : [245, 196, 0]; im.data[o] = r; im.data[o + 1] = n; im.data[o + 2] = l; im.data[o + 3] = 155; } }
     g.putImageData(im, 0, 0); if (any) L.imageOverlay(cv.toDataURL(), [[south, west], [north, east]], { interactive: false }).addTo(layers.room);
   };
   // Puts each turnpoint's name on the side of its point where it covers the least: other names, points, the edge of the map
@@ -89,11 +89,11 @@
   // around: metres around the release where airspace counts. onMove: called with the new place when the release was dragged. least, above: the template's heights for the release
   M.task = function (fpl, p, { around, onMove, terrain, least, above, tow = [] }) {
     // The release's name with its height above the ground and above the maximum start altitude, for any place it is dragged to
-    const num = v => Math.round(v).toLocaleString('en-GB').replace(/,/g, '\u00a0'), altitude = terrain.ground(fpl.points[0].x, fpl.points[0].y) + fpl.startHeight, start = fpl.points[1], limit = start.type !== 1 && start.height < 10000, known = (x, y) => { const b = terrain.box; return x >= b[0] && y >= b[1] && x <= b[2] && y <= b[3]; };
+    const num = v => Math.round(v).toLocaleString('en-GB').replace(/,/g, '\u00a0'), rel = TC.release(fpl, terrain), altitude = rel ? rel.altitude : 0, start = fpl.points[1], limit = start.type !== 1 && start.height < 10000, known = (x, y) => { const b = terrain.box; return x >= b[0] && y >= b[1] && x <= b[2] && y <= b[3]; };
     const tag = (i, x, y) => {
       const d = document.createElement('div'); q = fpl.points[i], line = (t, cls) => { const e = document.createElement('small'); e.textContent = t; if (cls) e.className = cls; d.append(e); }; d.textContent = TC.shortName(fpl, i) + ': ' + q.name;
       if (i === 1 && q.type !== 1) { line(limit ? T`max start altitude ${num(q.height)} m` : T('no max start altitude')); if (limit) line(TC.startHeight(fpl, terrain)); } if (i === fpl.last && q.type !== 1) { line(q.width > 0 ? T`min finish altitude ${num(q.width)} m` : T('no min finish altitude')); if (q.width > 0) line(TC.finishHeight(fpl, terrain)); }
-      if (i || fpl.startType === 1) return d;
+      if (!i && fpl.startType === 0) { line(T`aerotow, release ${num(fpl.startHeight)} m above the airfield`); return d; } if (i !== (fpl.startType === 0 ? 1 : 0) || !rel) return d; if (i) line(T`release at ${num(altitude)} m`);      // an aerotow is released at the start
       const agl = known(x, y) ? altitude - terrain.ground(x, y) : NaN, state = TC.releaseState(fpl, agl, least), over = altitude - start.height;
       if (isNaN(agl)) line(T('AGL: let go to see')); else line(`${num(agl)} m AGL` + ({ high: T` ↑ too high, max ${num(TC.CONDOR_RELEASE)} m`, low: T` ↓ too low, min ${num(least)} m`, ground: T(' ↓ below the ground') }[state] || ''), { high: 'red', low: 'red', ground: 'red' }[state]);
       if (limit) line(T`${num(Math.abs(over))} m ${over < 0 ? T('below') : T('above')} max start altitude`, fpl.startType === 2 && over < above ? 'red' : ''); return d;
@@ -101,7 +101,7 @@
     let release = null; tags = [];
     project = p; const into = layers.task; into.clearLayers(); const o = { renderer: M.renderer }, pts = fpl.points.map(q => [q.x, q.y]);
     L.polyline(LL(pts), { ...o, color: '#0f1115', weight: 6, opacity: 0.8, interactive: false }).addTo(into); L.polyline(LL(pts), { ...o, color: '#fff', weight: 2.5, interactive: false }).addTo(into);
-    if (around) L.polygon(LL(Array.from({ length: 72 }, (_, k) => [pts[0][0] + Math.cos(k * Math.PI / 36) * around, pts[0][1] + Math.sin(k * Math.PI / 36) * around])), { ...o, color: '#fff', weight: 1.2, dashArray: '3 5', fill: false, interactive: false }).addTo(into);      // where airspace near the release is looked for
+    if (around && rel) L.polygon(LL(Array.from({ length: 72 }, (_, k) => [rel.x + Math.cos(k * Math.PI / 36) * around, rel.y + Math.sin(k * Math.PI / 36) * around])), { ...o, color: '#fff', weight: 1.2, dashArray: '3 5', fill: false, interactive: false }).addTo(into);      // where airspace near the release is looked for
     for (const q of tow) {      // the way of a tow plane that runs into terrain, up to where it does
       const P = LL(q.points.filter(w => w.distance <= q.hit.distance).map(w => [w.x, w.y])); L.polyline(P, { ...o, color: '#ff5a5f', weight: 3, dashArray: '6 5', interactive: false }).addTo(into);
       L.circleMarker(P[P.length - 1], { ...o, radius: 7, color: '#fff', weight: 2, fillColor: '#e0313a', fillOpacity: 1, interactive: false }).addTo(into);
@@ -127,7 +127,7 @@
   M.point = function (x, y) { if (x === null) { if (hover) hover.remove(); hover = null; return; } const p = TC.toLatLon(project, x, y); if (!hover) hover = L.circleMarker(p, { renderer: M.renderer, radius: 8, color: '#338ced', weight: 3, fillOpacity: 0.2, interactive: false }).addTo(map); else hover.setLatLng(p); };
   // Airspaces as coloured rows, the ground on top and then upwards, so the nearest to the ground is read first. When there are too many, the highest are only counted.
   TC.airRows = function (list, ground, most, known, x, y) {
-    const state = a => a.free ? T(', allowed') : TC.openedBy(a, x, y, ground).length ? TC.closedAt(a, x, y, ground).length ? T(', partly opened by wave') : T(', opened by wave') : '';
+    const state = a => a.off ? T(', no penalty') : a.free ? T(', allowed') : TC.openedBy(a, x, y, ground).length ? TC.closedAt(a, x, y, ground).length ? T(', partly opened by wave') : T(', opened by wave') : '';
     const line = (cls, name, range) => { const d = document.createElement('div'), n = document.createElement('b'), r = document.createElement('span'); d.className = cls; n.textContent = name; r.textContent = range; d.append(n, r); return d; };
     const sorted = [...list].sort(TC.lowFirst(ground)), over = sorted.length - most;
     return [...(known ? [line('ground', T('Ground'), Math.round(ground) + ' m')] : []), ...sorted.slice(0, most).map(a => line('air ' + TC.airKind(a), `${a.name || T('No name')} (${a.cls}${state(a)})`, T`${TC.levelText(a.low)} to ${TC.levelText(a.high)}`)), ...(over > 0 ? [line('more', T`${over} more above`, '')] : []), ...(list.length ? [] : [line('more', T('No active airspace'), '')])];
