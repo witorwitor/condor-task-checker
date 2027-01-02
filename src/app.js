@@ -49,8 +49,9 @@
   }
   const lately = () => { try { return JSON.parse(mem.get('opened') || '[]'); } catch (e) { return []; } };      // tasks opened here: [path, when]
   async function check(fresh) {
-    const fpl = app.fpl; if (!fpl) return; const t = app.template || { rules: [], notes: [] }, out = [];
+    const fpl = app.fpl; if (!fpl) return; const out = [];
     let land; $('missing').hidden = true; try { land = await readLand(); } catch (e) { land = app.land = { name: fpl.landscape, why: e.message }; }
+    const t = app.template || { rules: [], notes: [] };      // as it is now: another one may have been chosen while the landscape was read
     fpl.useAirfields(land.airfields);
     fpl.south = land.terrain ? land.terrain.projection.south : undefined;      // the seasons are the other way round there
     if (app.template) out.push(...TC.checkTemplate(fpl, t)); else out.push({ level: 'note', group: 'Template', title: T('No template chosen'), text: T('Choose one above, or make one from this task on the Templates page.') });
@@ -97,8 +98,7 @@
     if (app.fpl && app.land && app.land.terrain) TC.map.weather(app.fpl.weather, sky && i ? z : null, pickZone);
     $('zoneBar').hidden = !sky || !z; $('zoneBody').hidden = !z; $('noWeather').hidden = !!z; $('noWeather').textContent = app.fpl ? T('No weather was found in this task.') : T('The weather appears here when a task is open.'); if (!z || !sky) return;
     $('zoneName').textContent = z.name; $('zoneCount').textContent = all.length > 1 ? T`${i + 1} of ${all.length}` : ''; $('zoneBack').hidden = $('zoneNext').hidden = all.length < 2;
-    $('zoneSky').replaceChildren(TC.skyPicture(z)); $('zoneValues').replaceChildren(...TC.skyValues(z, app.fpl.weather.field).map(column => h('div', {}, column.map(([head, rows]) => { const show = v => v.number === undefined ? [v] : [h('span', { class: 'raw', title: T('The number in the task file. The word Condor shows for it is not known here.') }, v.number)];
-      return h('section', {}, h('h3', {}, head), h('dl', {}, rows.flatMap(r => [h('dt', {}, r.name, r.key && TC.explain(r.key) && h('small', {}, TC.explain(r.key))), h('dd', { class: r.variation ? '' : 'only' }, show(r.value)), r.variation && h('dd', { class: 'vary' }, 'Variation: ', show(r.variation)), r.more && h('dd', { class: 'more' }, r.more)]))); }))));
+    $('zoneSky').replaceChildren(TC.skyPicture(z)); $('zoneValues').replaceChildren(...TC.skyValues(z, app.fpl.weather.field).map(column => h('div', {}, column.map(([head, rows]) => h('section', {}, h('h3', {}, head), h('dl', {}, rows.flatMap(r => [h('dt', {}, r.name, r.key && TC.explain(r.key) && h('small', {}, ' ' + TC.explain(r.key))), h('dd', { class: r.variation ? '' : 'only', title: r.more || '' }, r.value), r.variation && h('dd', { class: 'vary' }, 'Variation: ' + r.variation)])))))));
   }
   const choose = z => { zone = { index: z.index, name: z.name }; showWeather(); }, panel = on => { sky = on; showWeather(); if (!on) TC.section.draw(); else $('tip').hidden = true; }, turn = by => { const all = zonesNow(); choose(all[(chosenAt(all) + by + all.length) % all.length]); };
   function pickZone(z) { sky = true; choose(z); }

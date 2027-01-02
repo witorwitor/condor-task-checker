@@ -83,7 +83,7 @@ The About page in the checker explains every check in detail. If something looks
 | `src/over.js` | Flying over airspace: the open heights above it, up to the clouds, and which areas are connected |
 | `src/tow.js` | The tow plane's way compared with terrain, and converting a task to an airstart |
 | `src/files.js` | Folders, permissions, saving |
-| `src/sky.js` | The weather of a zone below the map: the picture and all values. `TC.WEATHER_WORDS` holds Condor's words for the numbers in the task file, as far as they are known |
+| `src/sky.js` | The weather of a zone below the map: the picture and all values. `TC.WEATHER_WORDS` holds Condor's words for the numbers in the task file |
 | `src/map.js`, `src/section.js` | Map and cross section |
 | `src/app.js`, `src/page.html`, `src/style.css` | Controls and looks |
 | `src/leaflet.js`, `src/leaflet.css` | Leaflet 1.9.4, the map library |
