@@ -9,7 +9,7 @@
   M.start = function (el) {
     map = L.map(el, { preferCanvas: true, zoomControl: true, attributionControl: true, zoomSnap: 0.5 }).setView([46, 9], 6); map.attributionControl.setPrefix('');
     for (const k of ['room', 'air', 'weather', 'task']) layers[k] = L.layerGroup().addTo(map); M.map = map; el.append($under);
-    map.on('mousemove', e => { if (!waiting) requestAnimationFrame(showUnder); waiting = e.latlng; }); map.on('mouseout', () => { waiting = null; $under.hidden = true; }); map.on('moveend', () => M.placeTags()); map.on('zoomend', () => { M.placeTags(); M.placeNames(); });
+    map.on('mousemove', e => { if (!waiting) requestAnimationFrame(showUnder); waiting = e.latlng; }); map.on('mouseout', () => { waiting = null; $under.hidden = true; }); map.on('click', e => picked(e.latlng)); map.on('moveend', () => M.placeTags()); map.on('zoomend', () => { M.placeTags(); M.placeNames(); });
     for (const [k, z] of [['zones', 430], ['tasks', 450]]) { const p = map.createPane(k); p.style.zIndex = z; p.style.pointerEvents = 'none'; }      // clicks go through to the airspace below
     M.renderer = L.canvas({ pane: 'tasks' }); M.zoneRenderer = L.canvas({ pane: 'zones' });
   };
@@ -18,6 +18,8 @@
   M.clear = () => { for (const k in layers) layers[k].clearLayers(); tags = []; if (hover) hover.remove(); hover = null; M.under(null); };
   M.brightness = v => { map.getPane('tilePane').style.filter = `saturate(.55) brightness(${v / 100})`; };
   M.show = (k, on) => on ? layers[k].addTo(map) : layers[k].remove();
+  // onPlace: called with the place that was clicked on the map, airspace or not
+  M.onPlace = null; const picked = q => { if (M.onPlace && project) M.onPlace(...TC.fromLatLon(project, q.lat, q.lng)); };
   const LL = P => P.map(([x, y]) => TC.toLatLon(project, x, y));
   const card = (...lines) => { const d = document.createElement('div'); lines.filter(Boolean).forEach((s, i) => { const e = document.createElement(i ? 'div' : 'b'); e.textContent = s; d.append(e); }); return d; };
 
@@ -27,7 +29,7 @@
     const size = a => (a.box[2] - a.box[0]) * (a.box[3] - a.box[1]);
     for (const a of [...air].sort((p, q) => size(q) - size(p))) {
       if (!a.points.length || (!a.low.agl && a.low.v >= below)) continue; const c = COLOUR[TC.airKind(a)], ground = a.low.agl && a.low.v < 1;
-      L.polygon(LL(a.points), { color: c, weight: a.penalty ? 3 : 1.5, dashArray: a.off ? '3 7' : { e: '6 5', free: '6 5' }[TC.airKind(a)] || null, fillOpacity: a.free ? 0 : ground ? 0.22 : 0.05, opacity: a.off ? 0.5 : 0.9 }).bindPopup(() => card(a.name || T('No name'), T('Class: ') + a.cls + (a.type && a.type !== a.cls ? T(', type: ') + a.type : ''), T('From ') + TC.levelText(a.low) + T(' to ') + TC.levelText(a.high), a.off ? T('No penalty in this task, so it is not checked') : a.free && T('Gliders may fly here, so it is not checked'))).addTo(layers.air);
+      L.polygon(LL(a.points), { color: c, weight: a.penalty ? 3 : 1.5, dashArray: a.off ? '3 7' : { e: '6 5', free: '6 5' }[TC.airKind(a)] || null, fillOpacity: a.free ? 0 : ground ? 0.22 : 0.05, opacity: a.off ? 0.5 : 0.9 }).bindPopup(() => card(a.name || T('No name'), T('Class: ') + a.cls + (a.type && a.type !== a.cls ? T(', type: ') + a.type : ''), T('From ') + TC.levelText(a.low) + T(' to ') + TC.levelText(a.high), a.off ? T('No penalty in this task, so it is not checked') : a.free && T('Gliders may fly here, so it is not checked'))).on('click', e => picked(e.latlng)).addTo(layers.air);
     }
   };
   // Shades every place that cannot be passed with enough room below or above airspace: yellow, or red where the task runs through airspace that reaches the ground
@@ -71,17 +73,18 @@
       marker.setLatLng(map.containerPointToLatLng(best)); taken.push([best[0] - w, best[1] - h, best[0] + w, best[1] + h]);
     }
   };
-  M.weather = function (w) {
+  // chosen: the zone whose weather is shown below the map, drawn stronger. onPick: called with the zone whose name was clicked
+  M.weather = function (w, chosen, onPick) {
     layers.weather.clearLayers(); names = []; if (!w) return;
     // As in CLK: a solid line for the zone, a dashed one for the outer edge of its border, a light tint between them. Drawn where they are at the start.
     const o = { renderer: M.zoneRenderer, interactive: false }, pen = (P, w, dash) => { L.polygon(P, { ...o, color: '#000', opacity: 0.45, weight: w + 2.5, dashArray: dash, fill: false }).addTo(layers.weather); L.polygon(P, { ...o, color: '#c78bff', weight: w, dashArray: dash, fill: false }).addTo(layers.weather); };
     for (const z of w.zones) {
-      const inner = LL(z.points), c = TC.cloudOf(z);
-      if (z.border > 0) { const edge = LL(TC.zoneEdge(z.points, z.border)); L.polygon([edge, inner], { ...o, stroke: false, fillColor: '#aa5aff', fillOpacity: 0.2, fillRule: 'evenodd' }).addTo(layers.weather); pen(edge, 1.2, '7 5'); }
-      pen(inner, 2.2, null);
+      const on = z === chosen, inner = LL(z.points), c = TC.cloudOf(z);
+      if (z.border > 0) { const edge = LL(TC.zoneEdge(z.points, z.border)); L.polygon([edge, inner], { ...o, stroke: false, fillColor: '#aa5aff', fillOpacity: on ? 0.38 : 0.2, fillRule: 'evenodd' }).addTo(layers.weather); pen(edge, on ? 2 : 1.2, '7 5'); }
+      pen(inner, on ? 4.5 : 2.2, null);
       const label = document.createElement('div'), small = document.createElement('small'); label.textContent = z.name; small.textContent = c.blue ? T('blue thermals') : T`cloud base ${Math.round(c.base / 10) * 10} m`; if (z.over > 0 && !c.blue) small.textContent += `, OD ${+z.over.toFixed(1)}%`; 
       if (z.moveSpeed > 0.01) { const a = document.createElement('span'), move = document.createElement('span'); a.className = 'arrow'; a.textContent = '↑'; a.style.transform = `rotate(${z.moveDir}deg)`; move.className = 'move'; move.append(a, Math.round(z.moveSpeed * 3.6) + ' km/h'); label.append(' ', move); }      // MoveDir is where it goes to, as in CLK
-      label.append(small);
+      label.append(small); if (on) label.className = 'on'; if (onPick) { label.classList.add('pick'); label.title = T('Show the weather of this zone'); label.addEventListener('click', e => { e.stopPropagation(); onPick(z); }); }
       const marker = L.marker(inner[0], { pane: 'zones', interactive: false, keyboard: false, icon: L.divIcon({ className: 'zone', html: label, iconSize: [0, 0] }) }).addTo(layers.weather); names.push({ marker, place: inner, box: label });
     }
     M.placeNames();

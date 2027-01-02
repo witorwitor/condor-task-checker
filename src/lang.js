@@ -15,6 +15,7 @@
   };
   // A setting of Condor's task file keeps its English name in every language. This is the explanation that stands below it, or ''.
   TC.explain = key => lang.settings[key] || lang.settings[key.replace(/^(TP[A-Za-z]+?)(\d+|A|F)$/, '$1')] || '';
+  TC.decimal = () => lang.decimal;
   TC.km = m => (m / 1000).toFixed(1).replace('.', lang.decimal);
   // The fixed texts of the page itself
   let fixed = null;

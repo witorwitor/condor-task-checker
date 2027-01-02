@@ -18,6 +18,7 @@ Checks a Condor 3 soaring task before you fly it. Open a flight plan (.fpl) in y
 - **Release:** whether it is in or near airspace, too close to the clouds or too low. For an airstart also whether it is behind the start line, at a good distance and high enough above the start altitude.
 - **Aerotow:** whether terrain blocks the tow plane's way to the start, and whether the release there is clear of clouds and airspace. The tow plane's climb is an estimate.
 - **Rain:** whether a weather zone with overdevelopment reaches a turnpoint while the task is flown. Moving zones are followed.
+- **Edge of the landscape:** whether a turnpoint is too close to the edge, where gliders cannot fly.
 
 Airspace that is disabled in the task is left out. The checker reads the airspace and terrain of the landscape you have installed.
 
@@ -25,14 +26,17 @@ Airspace that is disabled in the task is left out. The checker reads the airspac
 
 - **Map:** the task, the airspace and the weather zones with their cloud base, direction and speed. The outer border of a zone is an approximation of the one Condor draws. Yellow marks places with too little room below and above airspace, red marks airspace down to the ground on a leg that cannot be flown over. Point at the map to list the airspace there.
 - **Cross section:** terrain and airspace along the whole task, with the room that is needed.
+- **Weather:** all weather settings of each weather zone, with a picture of its clouds, in place of the cross section. This is only for looking, nothing is changed there.
 - **List of checks:** what is wrong, why, and what you can do about it. A warning you accept can be acknowledged with the eye button.
+
+![The weather of a zone below the map, with a picture of its clouds and all its settings](docs/weather.png)
 
 ## What it can fix
 
 - Set wrong settings to the template's values, one by one or all together.
 - Raise or lower the release, or drag it to another place on the map (airstart).
 - Add a weather zone with higher clouds at the release, or remove a weather zone.
-- Disable airspace near the release.
+- Disable airspace on a leg, in a sector or near the release, one by one.
 - Convert an aerotow to an airstart.
 - Change the maximum start altitude, the minimum finish altitude, and the bottom and top of a penalty zone.
 
@@ -79,6 +83,7 @@ The About page in the checker explains every check in detail. If something looks
 | `src/over.js` | Flying over airspace: the open heights above it, up to the clouds, and which areas are connected |
 | `src/tow.js` | The tow plane's way compared with terrain, and converting a task to an airstart |
 | `src/files.js` | Folders, permissions, saving |
+| `src/sky.js` | The weather of a zone below the map: the picture and all values. `TC.WEATHER_WORDS` holds Condor's words for the numbers in the task file, as far as they are known |
 | `src/map.js`, `src/section.js` | Map and cross section |
 | `src/app.js`, `src/page.html`, `src/style.css` | Controls and looks |
 | `src/leaflet.js`, `src/leaflet.css` | Leaflet 1.9.4, the map library |
