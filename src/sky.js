@@ -26,28 +26,29 @@
     const low = Math.min(H - 10, Y(z.ground) - 10), d = X(z.dew), t = X(z.temp), apart = Math.max(0, 66 - (t - d)) / 2; label(d - apart, low, degrees(z.dew)); label(t + apart, low, degrees(z.temp));
     return s;
   };
-  // Condor's word for each number in the task file, as far as it was seen in both (Condor's weather page and the file saved from it). A number without a word is shown as it is, never guessed.
+  // Condor's words for the numbers in the task file, counted from 0, in the order of the lists on Condor 3's weather page
+  const VARY = ['None', 'Low', 'Medium', 'High'], ROUGH = ['None', 'Slight', 'Light', 'Moderate', 'Severe'];
   const WORDS = TC.WEATHER_WORDS = {
-    ThermalsTempVariation: { 1: 'Low' }, ThermalsStrength: { 2: 'Moderate' }, ThermalsStrengthVariation: { 2: 'Low' }, ThermalsWidth: { 2: 'Normal' }, ThermalsWidthVariation: { 1: 'Low', 2: 'Medium' }, ThermalsActivity: { 3: 'Normal' }, ThermalsActivityVariation: { 2: 'Medium' },
-    ThermalsFlatsActivity: { 2: 'Normal' }, ThermalsTurbulence: { 1: 'Slight' }, ThermalsStreeting: { 1: 'Low' }, ThermalsBugs: { 0: 'None', 1: 'Low' }, WindDirVariation: {}, WindSpeedVariation: {}, WindTurbulence: {}
+    ThermalsTempVariation: VARY, ThermalsStrength: ['Very weak', 'Weak', 'Moderate', 'Strong', 'Very strong'], ThermalsStrengthVariation: ['None', 'Very low', 'Low', 'Medium', 'High', 'Very high'], ThermalsWidth: ['Very narrow', 'Narrow', 'Normal', 'Wide', 'Very wide'], ThermalsWidthVariation: VARY,
+    ThermalsActivity: ['None', 'Very low', 'Low', 'Normal', 'High'], ThermalsActivityVariation: VARY, ThermalsFlatsActivity: ['Very low', 'Low', 'Normal', 'High'], ThermalsTurbulence: ROUGH, ThermalsStreeting: ['None', 'Low', 'Moderate', 'High'], ThermalsBugs: ['None', 'Low', 'Moderate', 'High'],
+    WindDirVariation: VARY, WindSpeedVariation: VARY, WindTurbulence: ROUGH
   };
   const speed = v => Math.round(v * 3.6) + ' km/h', angle = v => Math.round(v) % 360 + '°';
   // Everything Condor's weather pages show for a zone, in columns of [heading, [{ name, key, value, more, variation }]]. Names and words as in Condor.
   TC.skyValues = function (z, field) {
-    const c = TC.cloudOf(z), F = z.file || {}, has = k => F[k] !== undefined && F[k] !== '', word = k => !has(k) ? null : (WORDS[k] || {})[+F[k]] || { number: F[k] }, by = (k, f) => has(k) && isFinite(+F[k]) ? f(+F[k]) : null;
-    const row = (name, key, value, varies, more) => value === null || value === undefined ? [] : [{ name, key, value, variation: varies ? word(varies) : null, more }], percent = v => String(+v.toFixed(1)).replace('.', TC.decimal()) + '%';
+    const c = TC.cloudOf(z), F = z.file || {}, has = k => F[k] !== undefined && F[k] !== '', word = k => !has(k) ? null : WORDS[k][+F[k]] || F[k], by = (k, f) => has(k) && isFinite(+F[k]) ? f(+F[k]) : null;
+    const row = (name, key, value, varies, more) => value === null || value === undefined ? [] : [{ name, key, value, variation: varies ? word(varies) : null, more }], percent = v => String(+v.toFixed(1)).replace('.', TC.decimal()) + '%', agl = num(c.base - z.ground);
     return [
       [[T('Clouds'), [
-        ...row(T('Cloud base'), '', c.blue ? T('None') : num(c.base) + ' m', 'ThermalsTempVariation', (c.blue ? T`Blue thermals: the cloud base would be at ${num(c.base)} m, above the inversion.` : T('Above sea level.')) + ' ' + (field ? T`In Condor about ${num(c.base - field.elevation)} m agl, from ${field.name} airfield (${num(field.elevation)} m)` : T('Counted from sea level, because the airfields of the landscape were not found.'))),
-        ...row('Temperature', 'ThermalsTemp', degrees(z.temp)), ...row('Dew point', 'ThermalsDew', degrees(z.dew)), ...row('Inversion height', 'ThermalsInversionheight', isFinite(c.inversion) ? num(c.inversion) + ' m' : null), ...row('Overdevelopment (OD)', 'ThermalsOverdevelopment', z.over === undefined ? null : percent(z.over)),
-        ...row('High clouds coverage', 'HighCloudsCoverage', by('HighCloudsCoverage', v => v + '/8'))]]],
+        ...row(T('Cloud base'), '', (c.blue ? T('None, blue thermals') : `${num(c.base)} m`), 'ThermalsTempVariation', field ? T`${num(c.base)} m above sea level. Condor shows it above ${field.name} airfield (${num(field.elevation)} m), so about ${agl} m agl.` : T('Counted from sea level, because the airfields of the landscape were not found.')),
+        ...row(T('Cloud base agl'), '', field && !c.blue ? agl + ' m' : null), ...row('Temperature', 'ThermalsTemp', degrees(z.temp)), ...row('Dew point', 'ThermalsDew', degrees(z.dew)), ...row('Inversion height', 'ThermalsInversionheight', isFinite(c.inversion) ? num(c.inversion) + ' m' : null), ...row('Overdevelopment', 'ThermalsOverdevelopment', z.over === undefined ? null : percent(z.over)),
+        ...row('High clouds', 'HighCloudsCoverage', by('HighCloudsCoverage', v => v + '/8'))]],
+      [T('Wind'), [
+        ...row('Wind direction', 'WindDir', by('WindDir', angle), 'WindDirVariation'), ...row('Wind speed', 'WindSpeed', by('WindSpeed', speed), 'WindSpeedVariation'), ...row('Wind turbulence', 'WindTurbulence', word('WindTurbulence')), ...row('Upper level wind', 'WindUpperSpeed', by('WindUpperSpeed', speed))]]],
       [[T('Thermals'), [
         ...row('Strength', 'ThermalsStrength', word('ThermalsStrength'), 'ThermalsStrengthVariation'), ...row('Width', 'ThermalsWidth', word('ThermalsWidth'), 'ThermalsWidthVariation'), ...row('Activity', 'ThermalsActivity', word('ThermalsActivity'), 'ThermalsActivityVariation'),
-        ...row('Flats activity', 'ThermalsFlatsActivity', word('ThermalsFlatsActivity')), ...row('Turbulence', 'ThermalsTurbulence', word('ThermalsTurbulence')), ...row('Streeting', 'ThermalsStreeting', word('ThermalsStreeting')), ...row('Bugs', 'ThermalsBugs', word('ThermalsBugs'))]]],
-      [[T('Wind and waves'), [
-        ...row('Wind direction', 'WindDir', by('WindDir', angle), 'WindDirVariation'), ...row('Wind speed', 'WindSpeed', by('WindSpeed', speed), 'WindSpeedVariation'), ...row('Wind turbulence', 'WindTurbulence', word('WindTurbulence')), ...row('Upper level wind speed', 'WindUpperSpeed', by('WindUpperSpeed', speed)),
-        ...row('Airmass stability', 'WavesStability', by('WavesStability', v => v + '/10')), ...row('Airmass moisture', 'WavesMoisture', by('WavesMoisture', v => v * 10 + '%'))]],
-      ...(z.points.length ? [[T('This weather zone'), [
-        ...row('Movement direction', 'MoveDir', z.moveSpeed > 0.01 ? angle(z.moveDir) : T('does not move')), ...row('Movement speed', 'MoveSpeed', z.moveSpeed > 0.01 ? speed(z.moveSpeed) : null), ...row('Border zone width', 'BorderWidth', TC.km(z.border) + ' km')]]] : [])]];
+        ...row('Flats activity', 'ThermalsFlatsActivity', word('ThermalsFlatsActivity')), ...row('Turbulence', 'ThermalsTurbulence', word('ThermalsTurbulence')), ...row('Streeting', 'ThermalsStreeting', word('ThermalsStreeting')), ...row('Bugs', 'ThermalsBugs', word('ThermalsBugs'))]],
+      [T('Waves'), [...row('Airmass stability', 'WavesStability', by('WavesStability', v => v + '/10')), ...row('Airmass moisture', 'WavesMoisture', by('WavesMoisture', v => v * 10 + '%'))]],
+      ...(z.points.length ? [[T('This weather zone'), [...row('Movement', 'MoveDir', z.moveSpeed > 0.01 ? `${angle(z.moveDir)}, ${speed(z.moveSpeed)}` : T('does not move')), ...row('Border', 'BorderWidth', TC.km(z.border) + ' km')]]] : [])]];
   };
 })();
