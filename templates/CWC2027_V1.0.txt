@@ -15,6 +15,7 @@ Check.ReleaseAboveStart=500
 Check.ReleaseZoneOffStart=1
 Check.MinRoom=1000
 Check.MinRoomAbove=1000
+Check.EdgeDistance=11
 Check.CloudMargin=200
 Check.MaxOverdevelopment=0
 Check.SlowSpeed=80

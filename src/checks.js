@@ -78,6 +78,18 @@
     const g = Math.min(...along.rows.map(r => r.ground)), low = TC.lowFirst(g); return [...found.values()].sort((p, q) => low(p[0], q[0]));
   };
 
+  // One button for each airspace, which adds it to the task's list of disabled airspace. Penalty zones are not in that list. Where two have the same name, their heights tell them apart.
+  const disableFixes = function (list) {
+    const can = [...new Set(list)].filter(a => !a.penalty), called = a => a.name || a.cls, heights = a => `${TC.levelText(a.low)}–${TC.levelText(a.high)}`;
+    return can.map(a => ({ label: T`Disable ${called(a) + (can.some(b => b !== a && called(b) === called(a)) ? `, ${heights(a)}` : '')}`, done: T`${called(a)} disabled`, title: `${called(a)} (${a.cls}), ${heights(a)}. ` + T('Disables it in this task, everywhere on the map'), change: f => f.disable([a.index]) }));
+  };
+  // The airspace that leaves too little room below it at any of these places, the lowest first
+  const blockers = function (air, places, least) {
+    const found = new Set(); let low = Infinity;
+    for (const { x, y, ground } of places) { low = Math.min(low, ground); for (const a of air) if (!found.has(a) && !a.free && !a.penalty && TC.covers(a, x, y) && TC.shutFrom(a, x, y, ground) - ground < least) found.add(a); }
+    return [...found].sort(TC.lowFirst(low));
+  };
+
   // The release: where, how high above the ground, and the weather there. An airstart is released where the task begins.
   // The tow plane goes to the start point (Condor's manual), so an aerotow is released there, at the airfield's elevation plus the release height. `shift`: what a height above the ground there needs added to become the task's StartHeight.
   TC.release = function (fpl, terrain) {
@@ -140,7 +152,7 @@
         if (!d && r.altitude >= low && r.altitude < top) inside.push({ a, away }); else if (low <= r.altitude + high && top >= r.altitude - high) near.push({ a, away });
       }
       const line = ({ a, away }) => T`${a.name || a.cls} (${a.cls}), ${TC.levelText(a.low)} to ${TC.levelText(a.high)}${away ? T`, ${km(away)} km away` : T(', above or below the release')}`;
-      const off = list => { const can = list.filter(q => !q.a.penalty), one = (l, label) => ({ label, done: l.length > 1 ? T`${l.length} airspaces disabled` : T`${l[0].a.name || l[0].a.cls} disabled`, title: T('Disables it in this task, everywhere on the map'), change: f => f.disable(l.map(q => q.a.index)) }); return [...can.map(q => one([q], T`Disable ${q.a.name || q.a.cls}`)), ...(can.length > 1 ? [one(can, T`Disable all ${can.length}`)] : [])]; };
+      const off = list => disableFixes(list.map(q => q.a));
       const how = list => (list.some(q => q.a.penalty) ? T(' The heights of a penalty zone can be changed below, under Penalty zones.') : '') + (list.some(q => !q.a.penalty) ? T(' Disabling airspace counts for the whole task.') : '');
       const low = TC.lowFirst(r.ground); near.sort((p, q) => low(p.a, q.a)); inside.sort((p, q) => low(p.a, q.a)); opened.sort((p, q) => low(p[0], q[0]));
       if (inside.length) add('error', T('Release is inside airspace'), T`The release is at ${num(r.altitude)} m.${how(inside)}`, { at, list: inside.map(q => line(q).replace(T(', above or below the release'), '')), fixes: off(inside) });
@@ -177,17 +189,20 @@
     const name = r => r.by ? `${called(r.by)} (${r.by.cls}, ${r.ground + r.room > TC.floorAt(r.by, r.ground) + 5 ? T`opened by wave airspace up to ${num(r.ground + r.room)} m` : T`from ${TC.levelText(r.by.low)}`})` : '';
     const over = u => overText(u, above), limit = limitText, onlyZones = leg => { const l = along.rows.filter(r => r.leg === leg && r.shut); return l.length && l.every(r => r.by && r.by.penalty) ? { group: ZONES } : {}; };
     const noWay = T`Every way within 40 km of the task crosses an area with less than ${num(least)} m between ground and airspace, and less than ${num(above)} m above the airspace.`;
+    // What can be disabled: on a straight line, or in a sector
+    const onLine = leg => { const l = along.rows.filter(r => r.leg === leg && r.room < least), shut = l.filter(r => r.shut); return disableFixes(blockers(air, shut.length ? shut : l, least)); };
+    const inSector = s => disableFixes(blockers(air, TC.spotsOf(s).map(([x, y]) => ({ x, y, ground: terrain.ground(x, y) })), least));
     // Take-off to start. Only a release in the air can be above airspace.
     const p0 = fpl.points[0], r0 = TC.roomAt(air, terrain, p0.x, p0.y), high = fpl.startType === 2 ? r0.ground + fpl.startHeight : -Infinity, first = TC.sectorAreas(grid, { x: p0.x, y: p0.y, radius: 1, half: Math.PI }, high).set, w0 = grid.wayOver(p0.x, p0.y, air);
-    if (r0.room < least && (w0.shut || !w0.up || w0.up.lo >= high)) add('warn', T`${short(fpl, 0)}: only ${num(r0.room)} m of room`, T`Between ground and ${name(r0)}. Wanted: ${num(least)} m.`, { at: at(0) });
-    else if (first.size && S[1].set.size && !meet(first, S[1].set).size) { legBad.add(0); add('error', T('Take-off to start: no way around airspace'), noWay, { leg: 0, ...onlyZones(0) }); }
+    if (r0.room < least && (w0.shut || !w0.up || w0.up.lo >= high)) add('warn', T`${short(fpl, 0)}: only ${num(r0.room)} m of room`, T`Between ground and ${name(r0)}. Wanted: ${num(least)} m.`, { at: at(0), fixes: disableFixes(blockers(air, [{ x: p0.x, y: p0.y, ground: r0.ground }], least)) });
+    else if (first.size && S[1].set.size && !meet(first, S[1].set).size) { legBad.add(0); add('error', T('Take-off to start: no way around airspace'), noWay, { leg: 0, fixes: onLine(0), ...onlyZones(0) }); }
     // Then sector by sector, staying in areas that can be reached from the one before
     let now = null, clear = 0;
     for (let i = 1; i < fpl.count; i++) {
       const s = S[i], p = fpl.points[i], r = TC.roomAt(air, terrain, p.x, p.y);
-      if (!s.set.size) { const u = r.room < least ? grid.wayOver(p.x, p.y, air).up : null; add('error', T`${TC.placeName(fpl, i)}: not enough room`, T`Less than ${num(least)} m between ground and airspace everywhere in the sector${r.room < least ? T`. In its centre ${num(r.room)} m, below ${name(r)}` : ''}.` + (u && u.room >= above && u.lo >= p.height ? T` The airspace goes up to ${num(u.lo)} m, and the sector only to ${num(p.height)} m.` : over(u)), { at: at(i), ...(r.by && r.by.penalty ? { group: ZONES } : {}) }); continue; }
+      if (!s.set.size) { const u = r.room < least ? grid.wayOver(p.x, p.y, air).up : null; add('error', T`${TC.placeName(fpl, i)}: not enough room`, T`Less than ${num(least)} m between ground and airspace everywhere in the sector${r.room < least ? T`. In its centre ${num(r.room)} m, below ${name(r)}` : ''}.` + (u && u.room >= above && u.lo >= p.height ? T` The airspace goes up to ${num(u.lo)} m, and the sector only to ${num(p.height)} m.` : over(u)), { at: at(i), fixes: inSector(sect[i]), ...(r.by && r.by.penalty ? { group: ZONES } : {}) }); continue; }
       const next = now ? meet(now, s.set) : s.set;
-      if (!next.size) { legBad.add(i - 1); add('error', T`${short(fpl, i - 1)} to ${short(fpl, i)}: no way around airspace`, noWay, { leg: i - 1, ...onlyZones(i - 1) }); now = s.set; } else now = next;
+      if (!next.size) { legBad.add(i - 1); add('error', T`${short(fpl, i - 1)} to ${short(fpl, i)}: no way around airspace`, noWay, { leg: i - 1, fixes: onLine(i - 1), ...onlyZones(i - 1) }); now = s.set; } else now = next;
       if (s.shut > 0.005) add('note', T`${TC.placeName(fpl, i)}: part of the sector has little room`, T`${Math.max(1, Math.round(s.shut * 100))}% of the sector has too little room below and above airspace. The rest is open and can be reached.`, { at: at(i) }); else clear++;
       if (sect[i].guessed) add('note', T`${TC.placeName(fpl, i)}: special sector direction`, T('This sector does not use the usual symmetrical direction. It is checked as if it did.'), { at: at(i) });
     }
@@ -204,7 +219,7 @@
       if (runs.length) {
         warned++; if (!legBad.has(leg)) {
           const worst = runs.reduce((p, q) => q.min.room < p.min.room ? q : p), from = along.marks[leg];
-          add('warn', T`${title}: airspace on the straight line`, T`Less than ${num(least)} m of room at ${runs.slice(0, 3).map(q => `${km(q.a - from)}–${km(q.b - from)} km`).join(', ')}${runs.length > 3 ? T` and ${runs.length - 3} more` : ''}. Least: ${num(worst.min.room)} m, below ${name(worst.min)}.${over(worst.min.up)}${names.length > 1 ? T(' Also: ') + names.filter(n => n !== called(worst.min.by)).slice(0, 4).join(', ') + '.' : ''} ${(leg ? S[leg].set.size : first.size) && S[leg + 1].set.size ? T('Pilots can fly around it.') : ''}`, { at: [worst.min.x, worst.min.y], leg });
+          add('warn', T`${title}: airspace on the straight line`, T`Less than ${num(least)} m of room at ${runs.slice(0, 3).map(q => `${km(q.a - from)}–${km(q.b - from)} km`).join(', ')}${runs.length > 3 ? T` and ${runs.length - 3} more` : ''}. Least: ${num(worst.min.room)} m, below ${name(worst.min)}.${over(worst.min.up)}${names.length > 1 ? T(' Also: ') + names.filter(n => n !== called(worst.min.by)).slice(0, 4).join(', ') + '.' : ''} ${(leg ? S[leg].set.size : first.size) && S[leg + 1].set.size ? T('Pilots can fly around it.') : ''}`, { at: [worst.min.x, worst.min.y], leg, fixes: onLine(leg) });
         }
       }
       if (list.length === 1) add('note', T`${title}: you can fly over ${list[0][0]}`, above2(list[0][1]) + '.' + tail, { at: [list[0][1].x, list[0][1].y], leg });
@@ -213,6 +228,16 @@
     if (!warned && !legBad.size && !along.rows.some(r => r.shut)) add('ok', T('Legs have enough room'), T`Every straight line has at least ${num(least)} m between ground and airspace, or ${num(above)} m above the airspace.`);
     if (fpl.points.some(p => p.x < 0 || p.y < 0 || p.x > terrain.width || p.y > terrain.height)) add('error', T('A turnpoint is outside the landscape'), T('Check that the task and the landscape belong together.'));
     return [...out.filter(f => f.group === group), ...out.filter(f => f.group !== group)];
+  };
+
+  // How far the best place of each sector is from the edge of the landscape. Gliders cannot fly in the outermost part: a quarter of a 23.04 km tile, as scenery makers describe it (Condor 2; not in a manual).
+  TC.NO_FLYING = 5760;
+  TC.checkEdge = function (fpl, t, terrain) {
+    const least = TC.setting(t, 'Check.EdgeDistance') * 1000, group = 'Turnpoints'; if (!(least > 0)) return [];
+    const inside = (x, y) => Math.min(x, y, terrain.width - x, terrain.height - y), all = fpl.points.slice(1).map((p, k) => { const s = TC.sectorOf(fpl, k + 1); return { p, name: TC.placeName(fpl, k + 1), d: Math.max(...TC.spotsOf(s).map(q => inside(...q))) }; }), bad = all.filter(q => q.d < least);
+    if (!bad.length) { const q = all.reduce((a, b) => b.d < a.d ? b : a); return [{ level: 'ok', group, title: T('Turnpoints are far enough from the edge of the landscape'), text: T`The nearest is ${q.name}, ${km(q.d)} km from the edge. Wanted: at least ${km(least)} km.`, at: [q.p.x, q.p.y] }]; }
+    return bad.map(q => ({ level: 'warn', group, same: 'edge ' + q.name, at: [q.p.x, q.p.y], title: q.d <= 0 ? T`${q.name} is outside the landscape` : T`${q.name} is only ${km(q.d)} km from the edge of the landscape`,
+      text: T`Wanted: at least ${km(least)} km. Measured at the place in the sector that is farthest from the edge.` + (q.d < TC.NO_FLYING ? T` As far as known, Condor does not let gliders fly in the outermost ${km(TC.NO_FLYING)} km, so this sector may be out of reach.` : T` As far as known, Condor does not let gliders fly in the outermost ${km(TC.NO_FLYING)} km, so only about ${km(q.d - TC.NO_FLYING)} km are left here.`) }));
   };
 
   // One entry for each penalty zone: its heights, which can be changed, the room below and above, and what it costs. `around`: there is a way around everything
@@ -252,6 +277,13 @@
 
   const clockOf = (fpl, seconds) => { const m = Math.round(fpl.num('StartTime', undefined, 0) * 60 + seconds / 60) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
   // How high thermals go at the finish point: to the cloud base, or to the inversion where that is lower (blue thermals). The lowest while the zones move during the task: { limit, blue, name, at: seconds, still }
+  // The list of disabled airspace holds numbers only. Condor keeps it when a task moves to another landscape, where the same numbers mean other airspace.
+  TC.checkDisabled = function (fpl, all, name, terrain) {
+    const most = Math.max(-1, ...fpl.disabled); if (most < all.length) return [];
+    const off = all.filter(a => fpl.disabled.has(a.index)), along = TC.alongTask(fpl, off.filter(a => a.points.length), terrain), here = [...new Set(along.rows.flatMap(r => r.over))].sort(TC.lowFirst(Math.min(...along.rows.map(r => r.ground))));
+    return [{ level: 'warn', group: 'Airspace', title: T('The list of disabled airspace does not fit this landscape'), text: T`The task disables airspace up to number ${most + 1}, but ${name} has only ${all.length}. The list was probably made for another landscape, or another version of this one, and stayed in the task.` + (off.length ? T` The numbers that exist here still count, so ${off.length} {0:airspace is|airspaces are} left out.` : '') + T(' Check the airspace of this task in Condor.') + (here.length ? T(' Left out on the lines of this task:') : off.length ? T(' None of them is on the lines of this task.') : ''),
+      list: here.slice(0, 8).map(a => T`${a.name || a.cls} (${a.cls}), ${TC.levelText(a.low)} to ${TC.levelText(a.high)}`).concat(here.length > 8 ? [T`and ${here.length - 8} more`] : []) }];
+  };
   // How long after the start time gliders may still be starting, in seconds: the window, the delay and half an hour
   TC.startsFor = fpl => 3600 * (fpl.num('StartTimeWindow', undefined, 0) + fpl.num('RaceStartDelay', undefined, 0) + 0.5);
   // The lowest cloud base, or inversion on a blue day, at the start point while gliders start

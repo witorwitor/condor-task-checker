@@ -3,7 +3,7 @@ import datetime, json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXAMPLE = "CWC2027_V1.0"      # the template in templates that everybody sees
-SCRIPTS = ["lang", "geo", "weather", "fpl", "air", "terrain", "template", "checks", "over", "tow", "files", "map", "section", "app"]   # order matters
+SCRIPTS = ["lang", "geo", "weather", "fpl", "air", "terrain", "template", "checks", "over", "tow", "files", "map", "section", "sky", "app"]   # order matters
 
 
 def read(name, folder="src"):

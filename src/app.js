@@ -68,7 +68,7 @@
       const free = [...new Set(along.rows.flatMap(r => r.over.filter(a => a.free && !a.off)))].sort(TC.lowFirst(Math.min(...along.rows.map(r => r.ground)))); if (free.length) out.push({ level: 'note', group: 'Airspace', title: T`Gliders may fly in ${free.length} {0:airspace|airspaces} along the task`, text: T('Not checked, because the template allows their class.'), list: free.slice(0, 8).map(a => `${a.name || T('No name')} (${a.cls})`).concat(free.length > 8 ? [T`and ${free.length - 8} more`] : []) });
       const opens = TC.waveOpens(fpl, air, terrain, along), part = ([a, w]) => T`${a.name || T('No name')} (${a.cls}), by ${w.name || T('No name')} (${w.cls})`;
       if (opens.length) out.push({ level: 'note', group: 'Airspace', title: T('Flight through other airspace allowed by wave airspace'), text: T('An active wave airspace opens these where the two overlap, both on the map and in height. Outside it they are checked as usual.'), list: opens.slice(0, 8).map(part).concat(opens.length > 8 ? [T`and ${opens.length - 8} more`] : []) });
-      const most = Math.max(-1, ...fpl.disabled); if (most >= land.all.length && !land.noAir) out.push({ level: 'warn', group: 'Airspace', title: T('The airspace file does not fit this task'), text: T`The task disables airspace number ${most + 1}, but your ${land.name} has only ${land.all.length}. The task was probably made with another version of the landscape, so the wrong airspace may be left out.` });
+      if (!land.noAir) out.push(...TC.checkDisabled(fpl, land.all, land.name, terrain));
       if (land.all.bad) out.push({ level: 'note', group: 'Airspace', title: T('Some airspace lines could not be read'), text: T`${land.all.bad} {0:line or height|lines or heights} in ${land.name}.air. Where a height is unclear, the careful value is used.` });
     } else {
       app.air = null; TC.map.clear(); $('missingName').textContent = T`No map for ${app.name}`; $('missingWhy').textContent = land.why || T`Choose your Condor folder, so that the landscape ${fpl.landscape} can be read.`; $('missing').hidden = false; $('missingLand').hidden = !F.can; 
@@ -78,14 +78,33 @@
     }
     out.push(...TC.checkZones(fpl, t, terrain, app.air, grid, along, !out.some(f => f.level === 'error' && (f.group === 'Airspace' || f.group === 'Penalty zones'))));
     const start = out.findIndex(f => f.group === 'Airspace'); out.splice(start < 0 ? out.length : start, 0, ...TC.checkStart(fpl, t, terrain), ...TC.checkStartClouds(fpl, t, terrain), ...TC.checkFinish(fpl, t, terrain), ...TC.checkFinishClouds(fpl, t), ...TC.checkAirstart(fpl, t, terrain), ...(terrain ? TC.checkTow(fpl, t, terrain, air) : []));
+    if (terrain) out.push(...TC.checkEdge(fpl, t, terrain));
     out.push(...TC.checkRain(fpl, t), ...TC.listZones(fpl));
     if (fpl.penaltyBad) out.push({ level: 'warn', group: 'Airspace', title: T('Penalty zones could not be read'), text: T`${fpl.penaltyBad} {0:penalty zone|penalty zones} of this task {0:is|are} not checked or shown.` });
     app.findings = out; app.checked = fpl; app.grid = grid; app.along = along; showFindings(); showDraft(); showHeights(TC.heights(fpl, t, terrain));
     document.body.classList.toggle('crossed', !!along); if (fresh) { TC.section.scale(0); $('autoScale').setAttribute('aria-pressed', true); }
-    if (terrain) { TC.map.task(fpl, terrain.projection, { around: fpl.startType === 1 ? 0 : TC.setting(t, 'Check.ReleaseDistance') * 1000, onMove: fpl.startType === 2 ? moveRelease : null, terrain, least: TC.setting(t, 'Check.MinReleaseHeight'), above: TC.setting(t, 'Check.ReleaseAboveStart'), tow: out.flatMap(f => f.paths || []) }); TC.map.airspace(+$('below').value ? app.air : [], +$('below').value); TC.map.room(grid, along); TC.map.weather(fpl.weather); if (fresh) { TC.map.size(); TC.map.fit(fpl); TC.map.placeTags(); TC.map.placeNames(); } }
+    if (terrain) { TC.map.task(fpl, terrain.projection, { around: fpl.startType === 1 ? 0 : TC.setting(t, 'Check.ReleaseDistance') * 1000, onMove: fpl.startType === 2 ? moveRelease : null, terrain, least: TC.setting(t, 'Check.MinReleaseHeight'), above: TC.setting(t, 'Check.ReleaseAboveStart'), tow: out.flatMap(f => f.paths || []) }); TC.map.airspace(+$('below').value ? app.air : [], +$('below').value); TC.map.room(grid, along); if (fresh) zone = null; showWeather(); if (fresh) { TC.map.size(); TC.map.fit(fpl); TC.map.placeTags(); TC.map.placeNames(); } }
     TC.map.under(terrain ? { air: app.air, terrain } : null);
+    if (!terrain) { if (fresh) zone = null; showWeather(); }
     TC.section.set(along ? { along, fpl, least, release: TC.release(fpl, terrain) } : null);
   }
+  // The weather of one zone below the map, in place of the cross section. Only shown.
+  let zone = null, sky = false;      // zone: { index, name } of the chosen one, null for the base weather
+  const zonesNow = () => { const w = app.fpl && app.fpl.weather; return w ? [w.base, ...w.zones] : []; };
+  const chosenAt = all => { const i = zone ? all.findIndex(z => z.index === zone.index && z.name === zone.name) : 0; return i >= 0 ? i : Math.max(0, all.findIndex(z => z.name === zone.name)); };
+  function showWeather() {
+    const all = zonesNow(), i = chosenAt(all), z = all[i]; $('cross').classList.toggle('sky', sky); $('weather').hidden = !sky; $('showCross').setAttribute('aria-pressed', !sky); $('showWeather').setAttribute('aria-pressed', sky);
+    if (app.fpl && app.land && app.land.terrain) TC.map.weather(app.fpl.weather, sky && i ? z : null, pickZone);
+    $('zoneBar').hidden = !sky || !z; $('zoneBody').hidden = !z; $('noWeather').hidden = !!z; $('noWeather').textContent = app.fpl ? T('No weather was found in this task.') : T('The weather appears here when a task is open.'); if (!z || !sky) return;
+    $('zoneName').textContent = z.name; $('zoneCount').textContent = all.length > 1 ? T`${i + 1} of ${all.length}` : ''; $('zoneBack').hidden = $('zoneNext').hidden = all.length < 2;
+    $('zoneSky').replaceChildren(TC.skyPicture(z)); $('zoneValues').replaceChildren(...TC.skyValues(z, app.fpl.weather.field).map(column => h('div', {}, column.map(([head, rows]) => { const show = v => v.number === undefined ? [v] : [h('span', { class: 'raw', title: T('The number in the task file. The word Condor shows for it is not known here.') }, v.number)];
+      return h('section', {}, h('h3', {}, head), h('dl', {}, rows.flatMap(r => [h('dt', {}, r.name, r.key && TC.explain(r.key) && h('small', {}, TC.explain(r.key))), h('dd', { class: r.variation ? '' : 'only' }, show(r.value)), r.variation && h('dd', { class: 'vary' }, 'Variation: ', show(r.variation)), r.more && h('dd', { class: 'more' }, r.more)]))); }))));
+  }
+  const choose = z => { zone = { index: z.index, name: z.name }; showWeather(); }, panel = on => { sky = on; showWeather(); if (!on) TC.section.draw(); else $('tip').hidden = true; }, turn = by => { const all = zonesNow(); choose(all[(chosenAt(all) + by + all.length) % all.length]); };
+  function pickZone(z) { sky = true; choose(z); }
+  $('showCross').onclick = () => panel(false); $('showWeather').onclick = () => panel(true); $('zoneBack').onclick = () => turn(-1); $('zoneNext').onclick = () => turn(1);
+  // While the weather is shown, a click anywhere on the map shows the weather there. Where zones overlap, the next click takes the next one.
+  TC.map.onPlace = (x, y) => { const all = zonesNow(); if (!sky || !all.length) return; const here = all.slice(1).filter(z => TC.zoneWeight(z, x, y) > 0); choose(here.length ? here[(here.indexOf(all[chosenAt(all)]) + 1) % here.length] : all[0]); };
   const SIGN = { error: '×', warn: '!', note: 'i', ok: '✓' }, ORDER = { error: 0, warn: 1, note: 2, ok: 3 };
   // Warnings the user has marked as seen, by what they say, so a warning that changes comes back. Not kept: opening the task again shows them all.
   const seen = {
@@ -290,7 +309,7 @@
   TC.setLang(wantLang()); TC.translatePage(document.body);
   $('lang').replaceChildren(...TC.languages().map(([code, name]) => h('option', { value: code }, name))); $('lang').value = TC.lang;
   $('lang').onchange = attempt(async () => {
-    const marked = app.findings.map((f, i) => seen.has(f) ? i : -1).filter(i => i >= 0); TC.setLang($('lang').value); mem.set('lang', TC.lang); TC.translatePage(document.body); showVersion(); $('note').hidden = true; $('tip').hidden = true;
+    const marked = app.findings.map((f, i) => seen.has(f) ? i : -1).filter(i => i >= 0); TC.setLang($('lang').value); mem.set('lang', TC.lang); TC.translatePage(document.body); showVersion(); showWeather(); $('note').hidden = true; $('tip').hidden = true;
     document.querySelectorAll('#background button').forEach(b => { b.textContent = T(TC.BACKGROUNDS[b.dataset.id].name); }); await listTemplates(); drawEditor(); drawFolders(); showAllow();
     if (app.fpl) { await check(); seen.marks.clear(); for (const i of marked) if (app.findings[i] && app.findings[i].level === 'warn') seen.turn(app.findings[i]); showFindings(); }
   });
@@ -304,6 +323,6 @@
   $('below').value = mem.get('below') || '99999'; $('below').onchange = () => { mem.set('below', $('below').value); if (app.air && app.land.terrain) TC.map.airspace(+$('below').value ? app.air : [], +$('below').value); };
   const scale = how => $('autoScale').setAttribute('aria-pressed', !TC.section.scale(how)); $('lower').onclick = () => scale(-1); $('higher').onclick = () => scale(1); $('autoScale').onclick = () => scale(0);
   const toggle = (id, on) => { const set = v => { $(id).setAttribute('aria-pressed', v); TC.map.show(id, v); }; set(mem.get(id) ? mem.get(id) === 'yes' : on); $(id).onclick = () => { const v = $(id).getAttribute('aria-pressed') !== 'true'; mem.set(id, v ? 'yes' : 'no'); set(v); }; }; toggle('room', true);
-  $('split').onpointerdown = e => { $('split').setPointerCapture(e.pointerId); $('split').onpointermove = m => { const r = $('left').getBoundingClientRect(); $('cross').style.flexBasis = Math.max(110, Math.min(r.height - 130, r.bottom - m.clientY)) + 'px'; TC.map.size(); }; $('split').onpointerup = () => { $('split').onpointermove = null; }; };
+  $('split').onpointerdown = e => { $('split').setPointerCapture(e.pointerId); $('split').onpointermove = m => { const r = $('left').getBoundingClientRect(); $('cross').style.flexBasis = Math.max(110, Math.min(r.height - 130, r.bottom - m.clientY - $('panels').offsetHeight)) + 'px'; TC.map.size(); }; $('split').onpointerup = () => { $('split').onpointermove = null; }; };
   (attempt(async () => { await F.start(); showAllow(); await listTemplates(); }))();
 })();
